@@ -186,8 +186,9 @@ export async function applyInvoiceDeltaInTx(
   tx: VisitRepositoryTransaction,
   isTest: boolean,
   prevInvoice: VisitChittorgarhInvoice | null,
-  nextInvoice: VisitChittorgarhInvoice,
-  customerCreatedInSameTx = false
+  nextInvoice: VisitChittorgarhInvoice | null,
+  customerCreatedInSameTx = false,
+  customerDeltaOverride?: number
 ): Promise<void> {
   const id = getDashboardSummaryDocId(isTest);
   const current =
@@ -196,6 +197,12 @@ export async function applyInvoiceDeltaInTx(
 
   const p = invoiceContributionVector(prevInvoice);
   const n = invoiceContributionVector(nextInvoice);
+  const resolvedCustomerDelta =
+    typeof customerDeltaOverride === 'number'
+      ? customerDeltaOverride
+      : customerCreatedInSameTx
+      ? 1
+      : 0;
 
   await tx.setDoc({
     ...current,
@@ -211,7 +218,7 @@ export async function applyInvoiceDeltaInTx(
       current.partialInvoices + (n.partialInvoices - p.partialInvoices)
     ),
     unpaidInvoices: Math.max(0, current.unpaidInvoices + (n.unpaidInvoices - p.unpaidInvoices)),
-    totalCustomers: Math.max(0, current.totalCustomers + (customerCreatedInSameTx ? 1 : 0)),
+    totalCustomers: Math.max(0, current.totalCustomers + resolvedCustomerDelta),
     totalCustomerBillingPaise:
       current.totalCustomerBillingPaise + (n.billingPaise - p.billingPaise),
     totalAmountReceivedPaise:

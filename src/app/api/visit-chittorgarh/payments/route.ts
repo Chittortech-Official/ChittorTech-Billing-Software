@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getAuthenticatedSessionFromRequest } from '@/lib/auth/security';
 import {
+  collectPendingVisitCustomerPayment,
   recordVisitCustomerPayment,
   recordVisitSupplierPayments,
 } from '@/lib/visit-chittorgarh/paymentStore';
@@ -30,9 +31,21 @@ const supplierPaymentsUpdateSchema = z.object({
   supplierPayments: z.array(supplierPaymentSchema),
 });
 
+const pendingPaymentCollectSchema = z.object({
+  type: z.literal('collect_pending'),
+  invoiceId: z.string().min(1),
+  paymentAmount: z.number().finite().positive('Payment amount must be greater than ₹0.00'),
+  method: z.enum(['UPI', 'Cash']),
+  paymentDate: z.string().trim().min(8).max(20),
+  upiReference: z.string().trim().max(120).optional().default(''),
+  remarks: z.string().trim().max(400).optional().default(''),
+  idempotencyKey: z.string().trim().min(6).max(120),
+});
+
 const paymentActionSchema = z.discriminatedUnion('type', [
   customerPaymentUpdateSchema,
   supplierPaymentsUpdateSchema,
+  pendingPaymentCollectSchema,
 ]);
 
 export async function POST(req: NextRequest) {
@@ -63,6 +76,18 @@ export async function POST(req: NextRequest) {
     if (parsed.data.type === 'customer') {
       const invoice = await recordVisitCustomerPayment(repo, parsed.data, session.email);
       return NextResponse.json({ invoice, repositoryMode: repo.mode });
+    }
+
+    if (parsed.data.type === 'collect_pending') {
+      const settlement = await collectPendingVisitCustomerPayment(
+        repo,
+        parsed.data,
+        session.email
+      );
+      return NextResponse.json({
+        ...settlement,
+        repositoryMode: repo.mode,
+      });
     }
 
     const invoice = await recordVisitSupplierPayments(repo, parsed.data, session.email);

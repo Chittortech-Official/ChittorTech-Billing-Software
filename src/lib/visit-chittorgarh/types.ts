@@ -427,6 +427,8 @@ export interface VisitChittorgarhPaymentDoc {
   status?: 'ACTIVE' | 'REFUNDED' | 'CANCELLED';
   refundedAmount?: number;
   refundDate?: string;
+  idempotencyKey?: string;
+  previousReceivedAmount?: number;
   isTest?: boolean;
   testRunId?: string;
   createdAt: string;
@@ -483,6 +485,12 @@ export interface VisitChittorgarhReceiptDoc {
   status?: 'ACTIVE' | 'REFUNDED' | 'CANCELLED';
   refundedAmount?: number;
   refundDate?: string;
+  idempotencyKey?: string;
+  previousReceivedAmount?: number;
+  totalPaidToDate?: number;
+  remainingBalance?: number;
+  upiReference?: string;
+  remarks?: string;
   isTest?: boolean;
   testRunId?: string;
   createdAt: string;

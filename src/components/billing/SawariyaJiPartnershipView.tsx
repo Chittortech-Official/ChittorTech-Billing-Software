@@ -12,7 +12,6 @@ import {
   FileSpreadsheet,
   FileText,
   Handshake,
-  History,
   Layers,
   Percent,
   Plus,
@@ -45,18 +44,7 @@ import { PartnershipProjectModal } from '../partnership/PartnershipProjectModal'
 import { PartnershipReportWizardModal } from '../partnership/PartnershipReportWizardModal';
 import { CursorPaginationBar } from '../visit-chittorgarh/CursorPaginationBar';
 
-type PartnershipSubTab = 'projects' | 'contributions' | 'overview' | 'statements' | 'audit';
-
-interface AuditRow {
-  id: string;
-  businessId: string;
-  action: string;
-  entityType: string;
-  entityId: string;
-  summary: string;
-  actorEmail: string;
-  createdAt: string;
-}
+type PartnershipSubTab = 'projects' | 'contributions' | 'overview' | 'statements';
 
 const STATUS_BADGE_MAP: Record<
   PartnershipContributionStatus,
@@ -126,7 +114,6 @@ export const SawariyaJiPartnershipView: React.FC = () => {
   const [loadingSummary, setLoadingSummary] = useState(true);
   const [contributions, setContributions] = useState<PartnershipContributionRecord[]>([]);
   const [payments, setPayments] = useState<PartnershipContributionPaymentDoc[]>([]);
-  const [auditLogs, setAuditLogs] = useState<AuditRow[]>([]);
   const [loadingList, setLoadingList] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -290,23 +277,6 @@ export const SawariyaJiPartnershipView: React.FC = () => {
           setNextCursor(data.nextCursor || null);
           setHasMore(Boolean(data.hasMore));
           setTotalCount(data.totalCount ?? (data.items?.length || 0));
-          setErrorMsg('');
-        } else if (subTab === 'audit') {
-          const res = await fetch(`/api/partnership/audit?${params.toString()}`);
-          const data = (await res.json().catch(() => null)) as {
-            items?: AuditRow[];
-            nextCursor?: string | null;
-            hasMore?: boolean;
-            error?: string;
-          } | null;
-          if (!res.ok || !data) {
-            setErrorMsg(data?.error || 'Failed to load audit trail.');
-            return;
-          }
-          setAuditLogs(data.items || []);
-          setNextCursor(data.nextCursor || null);
-          setHasMore(Boolean(data.hasMore));
-          setTotalCount(data.items?.length || 0);
           setErrorMsg('');
         }
       } catch {
@@ -648,7 +618,6 @@ export const SawariyaJiPartnershipView: React.FC = () => {
               { id: 'contributions', label: 'Payment Register', icon: Wallet },
               { id: 'overview', label: 'Group Summary & Rules', icon: Layers },
               { id: 'statements', label: 'Statements & Exports', icon: FileSpreadsheet },
-              { id: 'audit', label: 'Audit History', icon: History },
             ].map((tab) => {
               const Icon = tab.icon;
               const active = subTab === tab.id;
@@ -713,7 +682,7 @@ export const SawariyaJiPartnershipView: React.FC = () => {
 
         <div ref={panelRef} className="p-5 sm:p-6 space-y-5">
           {/* Toolbar for Paginated Registers */}
-          {(subTab === 'projects' || subTab === 'contributions' || subTab === 'audit') && (
+          {(subTab === 'projects' || subTab === 'contributions') && (
             <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 text-xs items-end">
               <div className="lg:col-span-2">
                 <label className="block text-[10px] font-bold uppercase text-[#64748B] mb-1">
@@ -1043,7 +1012,7 @@ export const SawariyaJiPartnershipView: React.FC = () => {
                       <th className="py-2.5 px-3 border-r border-slate-700">Temple Receipt</th>
                       <th className="py-2.5 px-3 border-r border-slate-700 text-right">Amount</th>
                       <th className="py-2.5 px-3 border-r border-slate-700">Recorded By</th>
-                      <th className="py-2.5 px-3 text-right">Audit</th>
+                      <th className="py-2.5 px-3 text-right">Action</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1117,7 +1086,7 @@ export const SawariyaJiPartnershipView: React.FC = () => {
                             {p.entryType === 'PAYMENT' && (
                               <button
                                 type="button"
-                                title="Record audited reversal of this entry"
+                                title="Record reversal of this contribution entry"
                                 onClick={async () => {
                                   const match = contributions.find((c) => c.id === p.contributionId);
                                   const targetContrib =
@@ -1408,78 +1377,6 @@ export const SawariyaJiPartnershipView: React.FC = () => {
                   </div>
                 ))}
               </div>
-            </div>
-          )}
-
-          {/* SUB-TAB 5: AUDIT HISTORY */}
-          {subTab === 'audit' && (
-            <div className="border border-slate-200 rounded-xl overflow-hidden">
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[900px] text-left border-collapse text-xs">
-                  <thead>
-                    <tr className="bg-slate-900 text-slate-100">
-                      <th className="py-2.5 px-3 border-r border-slate-700">Timestamp</th>
-                      <th className="py-2.5 px-3 border-r border-slate-700">Entity</th>
-                      <th className="py-2.5 px-3 border-r border-slate-700">Action</th>
-                      <th className="py-2.5 px-3 border-r border-slate-700">Summary</th>
-                      <th className="py-2.5 px-3">Actor</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {auditLogs.length === 0 ? (
-                      <tr>
-                        <td colSpan={5} className="p-8 text-center text-slate-500">
-                          {loadingList ? 'Loading audit trail...' : 'No audit events found.'}
-                        </td>
-                      </tr>
-                    ) : (
-                      auditLogs.map((a) => (
-                        <tr key={a.id} className="border-t border-slate-200 hover:bg-slate-50">
-                          <td className="py-2 px-3 border-r border-slate-200 whitespace-nowrap font-mono text-[11px]">
-                            {formatDateDDMMYYYY(a.createdAt)}
-                          </td>
-                          <td className="py-2 px-3 border-r border-slate-200 whitespace-nowrap">
-                            {a.businessId === 'visit_chittorgarh' ? 'Visit Chittorgarh' : 'ChittorTech'}
-                          </td>
-                          <td className="py-2 px-3 border-r border-slate-200 font-mono text-[11px] font-bold text-slate-800">
-                            {a.action}
-                          </td>
-                          <td className="py-2 px-3 border-r border-slate-200 text-slate-700">
-                            {a.summary}
-                          </td>
-                          <td className="py-2 px-3 text-slate-600">{a.actorEmail}</td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-
-              <CursorPaginationBar
-                currentPage={cursorHistory.length}
-                pageSize={pageSize}
-                hasMore={hasMore}
-                hasPrevious={cursorHistory.length > 1}
-                totalCount={totalCount}
-                itemCountOnPage={auditLogs.length}
-                loading={loadingList}
-                onPageSizeChange={(next) => {
-                  setPageSize(next);
-                  setCursorHistory([null]);
-                  setCurrentCursor(null);
-                }}
-                onPreviousPage={() => {
-                  if (cursorHistory.length <= 1) return;
-                  const nextHist = cursorHistory.slice(0, -1);
-                  setCursorHistory(nextHist);
-                  setCurrentCursor(nextHist[nextHist.length - 1]);
-                }}
-                onNextPage={() => {
-                  if (!nextCursor) return;
-                  setCursorHistory((prev) => [...prev, nextCursor]);
-                  setCurrentCursor(nextCursor);
-                }}
-              />
             </div>
           )}
         </div>

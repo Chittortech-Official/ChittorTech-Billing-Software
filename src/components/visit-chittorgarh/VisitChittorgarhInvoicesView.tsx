@@ -4,11 +4,13 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import gsap from 'gsap';
 import {
   Ban,
+  CheckCircle2,
   Edit2,
   Eye,
   FilePlus2,
   RefreshCw,
   Search,
+  Trash2,
   Wallet,
   X,
 } from 'lucide-react';
@@ -16,7 +18,6 @@ import { NumericInput } from '@/components/common/NumericInput';
 import { formatDateDDMMYYYY, formatINR } from '@/lib/billing/gstEngine';
 import { fromPaise, toPaise } from '@/lib/visit-chittorgarh/calculator';
 import type {
-  VisitChittorgarhAuditEntry,
   VisitChittorgarhInvoice,
   VisitChittorgarhPaymentDoc,
   VisitChittorgarhStayDoc,
@@ -26,9 +27,14 @@ import type {
   VisitPaymentMethod,
 } from '@/lib/visit-chittorgarh/types';
 import { CursorPaginationBar } from './CursorPaginationBar';
+import { PendingPaymentCollectionModal } from './PendingPaymentCollectionModal';
+import {
+  PermanentDeleteModal,
+  type PermanentDeleteMode,
+} from './PermanentDeleteModal';
 import { VisitChittorgarhPreviewModal } from './VisitChittorgarhPreviewModal';
 
-type RegisterTab = 'invoices' | 'stays' | 'payments' | 'supplier_payments' | 'audit_logs';
+type RegisterTab = 'invoices' | 'stays' | 'payments' | 'supplier_payments';
 
 interface VisitChittorgarhInvoicesViewProps {
   onCreateNew: () => void;
@@ -76,6 +82,13 @@ export function VisitChittorgarhInvoicesView({
   const [cancelTarget, setCancelTarget] = useState<VisitChittorgarhInvoice | null>(null);
   const [cancelReason, setCancelReason] = useState('');
   const [cancelling, setCancelling] = useState(false);
+
+  // Reusable Pending Customer Payment Modal state
+  const [collectPendingInv, setCollectPendingInv] = useState<VisitChittorgarhInvoice | null>(null);
+
+  // Permanent Deletion Modal state
+  const [deleteTarget, setDeleteTarget] = useState<PermanentDeleteMode | null>(null);
+  const [successNotice, setSuccessNotice] = useState('');
 
   const tableBodyRef = useRef<HTMLDivElement>(null);
 
@@ -311,7 +324,7 @@ export function VisitChittorgarhInvoicesView({
             Visit Chittorgarh — Invoices, Stays &amp; Financial Registers
           </h3>
           <p className="text-xs text-slate-500 mt-0.5">
-            Cursor-paginated records with on-demand hotel stay, payment, supplier payout, and audit registers.
+            Cursor-paginated records with on-demand hotel stay, payment, and supplier payout registers.
           </p>
         </div>
 
@@ -343,7 +356,6 @@ export function VisitChittorgarhInvoicesView({
             { id: 'stays', label: 'Hotel Stays' },
             { id: 'payments', label: 'Customer Payments' },
             { id: 'supplier_payments', label: 'Supplier Payouts' },
-            { id: 'audit_logs', label: 'Audit Trail' },
           ] as const
         ).map((t) => (
           <button
@@ -360,6 +372,25 @@ export function VisitChittorgarhInvoicesView({
           </button>
         ))}
       </div>
+
+      {successNotice && (
+        <div
+          role="status"
+          className="rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-xs text-emerald-900 font-semibold flex items-center justify-between gap-2"
+        >
+          <span className="inline-flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            {successNotice}
+          </span>
+          <button
+            type="button"
+            onClick={() => setSuccessNotice('')}
+            className="text-emerald-700 hover:text-emerald-900"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {dbError && (
         <div
@@ -518,8 +549,18 @@ export function VisitChittorgarhInvoicesView({
                             <>
                               <button
                                 type="button"
-                                onClick={() => openPaymentModal(inv)}
-                                title="Update Customer / Supplier Payments"
+                                onClick={() => {
+                                  if (inv.balanceDue > 0) {
+                                    setCollectPendingInv(inv);
+                                  } else {
+                                    openPaymentModal(inv);
+                                  }
+                                }}
+                                title={
+                                  inv.balanceDue > 0
+                                    ? 'Receive Pending Customer Payment / Payouts'
+                                    : 'Update Supplier Payouts'
+                                }
                                 className="p-1.5 rounded-lg border border-slate-200 hover:bg-emerald-50 text-emerald-700"
                               >
                                 <Wallet className="w-3.5 h-3.5" />
@@ -536,12 +577,31 @@ export function VisitChittorgarhInvoicesView({
                                 type="button"
                                 onClick={() => setCancelTarget(inv)}
                                 title="Cancel Invoice"
-                                className="p-1.5 rounded-lg border border-slate-200 hover:bg-red-50 text-red-600"
+                                className="p-1.5 rounded-lg border border-slate-200 hover:bg-amber-50 text-amber-700"
                               >
                                 <Ban className="w-3.5 h-3.5" />
                               </button>
                             </>
                           )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDeleteTarget({
+                                kind: 'invoice',
+                                invoiceId: inv.id,
+                                invoiceNumber: inv.invoiceNumber,
+                                customerName: inv.customerSnapshot.fullName,
+                                invoiceAmount: inv.finalCustomerBilling,
+                                amountReceived: inv.amountReceived,
+                                outstandingBalance: inv.balanceDue,
+                              })
+                            }
+                            title="Delete Invoice Permanently"
+                            aria-label="Delete Invoice Permanently"
+                            className="p-1.5 rounded-lg border border-red-200 hover:bg-red-50 text-red-600"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                         </div>
                       </td>
                     </tr>
@@ -659,28 +719,6 @@ export function VisitChittorgarhInvoicesView({
               </table>
             )}
 
-            {activeRegister === 'audit_logs' && (
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase text-slate-600">
-                    <th className="py-3 px-4">Timestamp</th>
-                    <th className="py-3 px-4">Action</th>
-                    <th className="py-3 px-4">Summary</th>
-                    <th className="py-3 px-4">Actor</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200">
-                  {(ledgerRows as VisitChittorgarhAuditEntry[]).map((a) => (
-                    <tr key={a.id}>
-                      <td className="py-2.5 px-4 font-mono text-[11px]">{formatDateDDMMYYYY(a.createdAt)}</td>
-                      <td className="py-2.5 px-4 font-bold">{a.action}</td>
-                      <td className="py-2.5 px-4">{a.summary}</td>
-                      <td className="py-2.5 px-4 text-slate-600">{a.actorEmail}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
           </div>
         )}
 
@@ -863,7 +901,7 @@ export function VisitChittorgarhInvoicesView({
               Cancel Invoice {cancelTarget.invoiceNumber}
             </h4>
             <p className="text-xs text-slate-600">
-              Invoice numbers are never reused or deleted. Enter a cancellation reason for audit logging.
+              Invoice numbers are never reused. Enter a cancellation reason for record keeping.
             </p>
             <textarea
               rows={3}
@@ -895,6 +933,38 @@ export function VisitChittorgarhInvoicesView({
           </div>
         </div>
       )}
+
+      {/* Reusable Pending Customer Payment Modal */}
+      <PendingPaymentCollectionModal
+        invoice={collectPendingInv}
+        onClose={() => setCollectPendingInv(null)}
+        onSettled={async () => {
+          setSuccessNotice('Pending customer payment collected and invoice updated.');
+          await fetchActiveRegisterPage(currentCursor);
+        }}
+        onOpenSupplierPayouts={(targetInv) => {
+          setCollectPendingInv(null);
+          openPaymentModal(targetInv);
+        }}
+      />
+
+      {/* Permanent Invoice Deletion Confirmation Modal */}
+      <PermanentDeleteModal
+        target={deleteTarget}
+        onClose={() => setDeleteTarget(null)}
+        onDeleted={async (msg) => {
+          setSuccessNotice(msg);
+          if (invoices.length <= 1 && cursorHistory.length > 1) {
+            const trimmed = cursorHistory.slice(0, -1);
+            const fallbackCursor = trimmed[trimmed.length - 1] ?? null;
+            setCursorHistory(trimmed);
+            setCurrentCursor(fallbackCursor);
+            await fetchActiveRegisterPage(fallbackCursor);
+          } else {
+            await fetchActiveRegisterPage(currentCursor);
+          }
+        }}
+      />
     </div>
   );
 }

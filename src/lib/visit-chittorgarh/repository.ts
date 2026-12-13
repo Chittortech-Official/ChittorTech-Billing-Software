@@ -132,6 +132,7 @@ export interface VisitRepositoryTransaction {
     limitCount?: number
   ): Promise<T[]>;
   setDoc<T extends VisitChittorgarhDoc>(doc: T): Promise<void>;
+  deleteDoc(id: string, subcollection: VisitSubcollectionName): Promise<void>;
 }
 
 export type VisitRepositoryMode = 'firestore-live' | 'firestore-emulator';
@@ -154,6 +155,19 @@ export interface VisitChittorgarhRepository {
     value: unknown,
     limitCount?: number
   ): Promise<T[]>;
+  findInSubcollection<T extends VisitChittorgarhDoc>(
+    subcollection: VisitSubcollectionName,
+    field: string,
+    value: unknown,
+    limitCount?: number
+  ): Promise<T[]>;
+  listSubcollectionIds(
+    subcollection: VisitSubcollectionName,
+    limitCount?: number
+  ): Promise<string[]>;
+  deleteDocumentsBatch(
+    targets: Array<{ subcollection: VisitSubcollectionName; id: string }>
+  ): Promise<number>;
   queryPage<T extends VisitChittorgarhDoc>(
     req: CursorPageRequest<T>
   ): Promise<CursorPageResult<T>>;

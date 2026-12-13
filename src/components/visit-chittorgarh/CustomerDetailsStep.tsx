@@ -14,7 +14,12 @@ import {
   X,
 } from 'lucide-react';
 import { COUNTRY_DIAL_OPTIONS } from '@/lib/visit-chittorgarh/serviceCatalog';
-import type { VisitChittorgarhCustomer } from '@/lib/visit-chittorgarh/types';
+import type {
+  VisitChittorgarhCustomer,
+  VisitChittorgarhInvoice,
+} from '@/lib/visit-chittorgarh/types';
+import { CustomerOutstandingInvoicesModal } from './CustomerOutstandingInvoicesModal';
+import { PendingPaymentCollectionModal } from './PendingPaymentCollectionModal';
 
 export interface CustomerFormState {
   id?: string;
@@ -63,6 +68,11 @@ export function CustomerDetailsStep({
   const [searching, setSearching] = useState(false);
   const [countrySearch, setCountrySearch] = useState('');
   const [showCountryList, setShowCountryList] = useState(false);
+  const [selectedExistingCustomerObj, setSelectedExistingCustomerObj] =
+    useState<VisitChittorgarhCustomer | null>(null);
+  const [outstandingInvoices, setOutstandingInvoices] = useState<VisitChittorgarhInvoice[]>([]);
+  const [showChoiceModal, setShowChoiceModal] = useState(false);
+  const [collectingInvoice, setCollectingInvoice] = useState<VisitChittorgarhInvoice | null>(null);
 
   // Track progressive reveal stage (1: Name, 2: +Country, 3: +Mobile, 4: +Optional fields)
   const initialMaxStage =
@@ -191,7 +201,7 @@ export function CustomerDetailsStep({
   const shouldShowError = (field: string) =>
     Boolean((touchedFields[field] || showValidation) && errors[field]);
 
-  const selectExistingCustomer = (cust: VisitChittorgarhCustomer) => {
+  const selectExistingCustomer = async (cust: VisitChittorgarhCustomer) => {
     onChange({
       id: cust.id,
       fullName: cust.fullName,
@@ -206,6 +216,25 @@ export function CustomerDetailsStep({
     });
     setUnlockedStage(4);
     setLookupExpanded(false);
+    setSelectedExistingCustomerObj(cust);
+
+    try {
+      const res = await fetch(
+        `/api/visit-chittorgarh/invoices?customerId=${encodeURIComponent(
+          cust.id
+        )}&outstandingOnly=true&pageSize=25`
+      );
+      if (res.ok) {
+        const data = (await res.json()) as { invoices?: VisitChittorgarhInvoice[] };
+        const pending = data.invoices || [];
+        if (pending.length > 0) {
+          setOutstandingInvoices(pending);
+          setShowChoiceModal(true);
+        }
+      }
+    } catch {
+      // Fall back quietly to normal new-invoice wizard if lookup fails
+    }
   };
 
   const resetToNewCustomer = () => {
@@ -336,11 +365,23 @@ export function CustomerDetailsStep({
       )}
 
       {value.id && (
-        <div className="flex items-center gap-2 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 text-xs text-emerald-800">
-          <UserCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span className="font-semibold">
-            Selected Existing Customer ({value.fullName}) — press Continue or edit below
-          </span>
+        <div className="flex items-center gap-2 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 text-xs text-emerald-800 justify-between">
+          <div className="flex items-center gap-2">
+            <UserCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>
+              Linked saved customer <strong className="font-bold">{value.fullName}</strong>.
+            </span>
+          </div>
+          {outstandingInvoices.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowChoiceModal(true)}
+              className="text-[11px] font-bold text-blue-700 hover:underline shrink-0"
+            >
+              {outstandingInvoices.length} Pending{' '}
+              {outstandingInvoices.length === 1 ? 'Invoice' : 'Invoices'} — Collect Payment
+            </button>
+          )}
         </div>
       )}
 
@@ -680,6 +721,31 @@ export function CustomerDetailsStep({
           </div>
         )}
       </div>
+
+      {/* Existing Customer Choice Modal (Option A: Create New Invoice | Option B: Receive Pending Payment) */}
+      <CustomerOutstandingInvoicesModal
+        customer={showChoiceModal ? selectedExistingCustomerObj : null}
+        outstandingInvoices={outstandingInvoices}
+        onCloseCreateNewInvoice={() => setShowChoiceModal(false)}
+        onDismiss={() => setShowChoiceModal(false)}
+        onSelectInvoiceForPayment={(inv) => {
+          setShowChoiceModal(false);
+          setCollectingInvoice(inv);
+        }}
+      />
+
+      {/* Reusable Pending Payment Collection Modal */}
+      <PendingPaymentCollectionModal
+        invoice={collectingInvoice}
+        onClose={() => setCollectingInvoice(null)}
+        onSettled={(updatedInv) => {
+          setOutstandingInvoices((prev) =>
+            prev
+              .map((item) => (item.id === updatedInv.id ? updatedInv : item))
+              .filter((item) => item.status !== 'CANCELLED' && item.balanceDue > 0)
+          );
+        }}
+      />
     </div>
   );
 }

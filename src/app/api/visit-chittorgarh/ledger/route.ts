@@ -16,7 +16,6 @@ const ALLOWED_PAGINATED_REGISTERS = new Set<VisitSubcollectionName>([
   'expenses',
   'contributions',
   'signature_records',
-  'audit_logs',
 ]);
 
 function parsePageSize(raw: string | null): 10 | 25 | 50 {
@@ -27,7 +26,7 @@ function parsePageSize(raw: string | null): 10 | 25 | 50 {
 
 /**
  * Unified server-side cursor-paginated endpoint for Visit Chittorgarh registers
- * (stays, payments, supplier_payments, expenses, contributions, signature_records, audit_logs, visitor_groups).
+ * (stays, payments, supplier_payments, expenses, contributions, signature_records, visitor_groups).
  */
 export async function GET(req: NextRequest) {
   const session = getAuthenticatedSessionFromRequest(req);

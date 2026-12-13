@@ -1,4 +1,3 @@
-import { generateSecureId } from '../mail/mailer.ts';
 import { toPaise } from '../visit-chittorgarh/calculator.ts';
 import type { VisitRepositoryTransaction } from '../visit-chittorgarh/repository.ts';
 import type {
@@ -297,42 +296,6 @@ export async function syncVisitContributionInTx(
   const nextRecord = toPartnershipRecord(contributionDoc);
   const nextSummaryDoc = applyContributionSummaryDelta(currentSummaryDoc, prevRecord, nextRecord);
   await tx.setDoc(nextSummaryDoc as unknown as VisitChittorgarhPartnershipSummaryDoc);
-
-  // Audit exceptional rate authorizations or paid-after-adjustment events
-  if (rateChanged && validatedRate.isExceptionalRate) {
-    await tx.setDoc({
-      id: generateSecureId('audit'),
-      docType: 'audit',
-      businessId: 'visit_chittorgarh',
-      action: 'CONTRIBUTION_ADJUSTED',
-      entityType: 'contribution',
-      entityId: contributionId,
-      summary: `Authorized exceptional ${validatedRate.appliedContributionRate}% Sawariya Ji contribution on ${invoice.invoiceNumber} (Reason: ${validatedRate.exceptionReason})`,
-      actorEmail,
-      isTest,
-      testRunId: invoice.testRunId,
-      createdAt: now,
-    });
-  } else if (
-    existingContribution &&
-    toPaise(existingContribution.actualContributionAmount ?? existingContribution.calculatedContribution) !==
-      toPaise(metrics.actualContributionAmount) &&
-    priorPaid > 0
-  ) {
-    await tx.setDoc({
-      id: generateSecureId('audit'),
-      docType: 'audit',
-      businessId: 'visit_chittorgarh',
-      action: 'CONTRIBUTION_ADJUSTED',
-      entityType: 'contribution',
-      entityId: contributionId,
-      summary: `Synced contribution after ${isCancel ? 'cancellation' : 'invoice update'} on ${invoice.invoiceNumber}: Liability updated to ₹${metrics.actualContributionAmount.toFixed(2)}, Paid preserved ₹${metrics.contributionPaid.toFixed(2)}`,
-      actorEmail,
-      isTest,
-      testRunId: invoice.testRunId,
-      createdAt: now,
-    });
-  }
 
   const partnershipPreview: VisitChittorgarhInvoice['partnershipPreview'] = {
     sourceInvoiceId: invoice.id,

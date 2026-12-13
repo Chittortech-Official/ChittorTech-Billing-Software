@@ -91,6 +91,49 @@ export class InMemoryVisitRepository implements VisitChittorgarhRepository {
     return results;
   }
 
+  async findInSubcollection<T extends VisitChittorgarhDoc>(
+    subcollection: VisitSubcollectionName,
+    field: string,
+    value: unknown,
+    limitCount = 500
+  ): Promise<T[]> {
+    const results: T[] = [];
+    for (const entry of this.docs.values()) {
+      if (
+        entry.subcol === subcollection &&
+        (entry.doc as unknown as Record<string, unknown>)[field] === value
+      ) {
+        results.push(cloneDoc(entry.doc as T));
+        if (results.length >= limitCount) break;
+      }
+    }
+    return results;
+  }
+
+  async listSubcollectionIds(
+    subcollection: VisitSubcollectionName,
+    limitCount = 500
+  ): Promise<string[]> {
+    const ids: string[] = [];
+    for (const entry of this.docs.values()) {
+      if (entry.subcol === subcollection) {
+        ids.push(entry.doc.id);
+        if (ids.length >= limitCount) break;
+      }
+    }
+    return ids;
+  }
+
+  async deleteDocumentsBatch(
+    targets: Array<{ subcollection: VisitSubcollectionName; id: string }>
+  ): Promise<number> {
+    let count = 0;
+    for (const t of targets) {
+      if (this.docs.delete(`${t.subcollection}/${t.id}`)) count += 1;
+    }
+    return count;
+  }
+
   async queryPage<T extends VisitChittorgarhDoc>(
     req: CursorPageRequest<T>
   ): Promise<CursorPageResult<T>> {
@@ -198,6 +241,9 @@ export class InMemoryVisitRepository implements VisitChittorgarhRepository {
         setDoc: async <T extends VisitChittorgarhDoc>(doc: T) => {
           const subcol = SUBCOLLECTION_BY_DOC_TYPE[doc.docType];
           staged.set(`${subcol}/${doc.id}`, { subcol, doc: cloneDoc(doc) });
+        },
+        deleteDoc: async (id: string, subcollection: VisitSubcollectionName) => {
+          staged.delete(`${subcollection}/${id}`);
         },
       };
 

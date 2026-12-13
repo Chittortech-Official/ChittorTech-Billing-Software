@@ -1,6 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { getAuthenticatedSessionFromRequest } from '@/lib/auth/security';
+import {
+  getAuthenticatedSessionFromRequest,
+  verifyAdminPasscode,
+} from '@/lib/auth/security';
+import {
+  deleteVisitInvoicePermanently,
+  getInvoiceDeleteImpactPreview,
+} from '@/lib/visit-chittorgarh/deletionService';
 import { getSuggestedVisitInvoiceNumber } from '@/lib/visit-chittorgarh/invoiceNumberService';
 import {
   cancelVisitInvoice,
@@ -20,6 +27,15 @@ import { visitInvoiceSaveSchema } from '@/lib/visit-chittorgarh/validation';
 const cancelBodySchema = z.object({
   id: z.string().min(1, 'Invoice ID is required'),
   reason: z.string().trim().min(3, 'Cancellation reason is required').max(300),
+});
+
+const permanentDeleteInvoiceSchema = z.object({
+  id: z.string().min(1, 'Invoice ID is required'),
+  confirmChecked: z.literal(true, {
+    errorMap: () => ({ message: 'Explicit confirmation checkbox is required.' }),
+  }),
+  password: z.string().min(1, 'Administrator password is required.'),
+  idempotencyKey: z.string().min(6, 'Idempotency key is required').max(120),
 });
 
 function parsePageSize(raw: string | null): 10 | 25 | 50 {
@@ -52,6 +68,8 @@ export async function GET(req: NextRequest) {
     const customerId = searchParams.get('customerId') || '';
     const issueDate = searchParams.get('issueDate') || undefined;
     const audience = searchParams.get('audience') || 'admin';
+    const previewDelete = searchParams.get('previewDelete') === 'true';
+    const outstandingOnly = searchParams.get('outstandingOnly') === 'true';
     const repo = getVisitChittorgarhRepository();
 
     if (previewNext) {
@@ -60,6 +78,16 @@ export async function GET(req: NextRequest) {
         ...next,
         repositoryMode: repo.mode,
       });
+    }
+
+    const previewDelete = searchParams.get('previewDelete') === 'true';
+
+    if (previewDelete && id) {
+      const impact = await getInvoiceDeleteImpactPreview(repo, id);
+      if (!impact) {
+        return NextResponse.json({ error: 'Invoice not found' }, { status: 404 });
+      }
+      return NextResponse.json({ impact, repositoryMode: repo.mode });
     }
 
     if (id) {
@@ -79,11 +107,13 @@ export async function GET(req: NextRequest) {
       statusFilter: statusParam,
       searchQuery: q,
       customerId,
+      outstandingOnly,
       includeTest,
     });
 
     return NextResponse.json({
-      invoices: audience === 'customer' ? page.items.map(sanitizeInvoiceForCustomer) : page.items,
+      invoices:
+        audience === 'customer' ? page.items.map(sanitizeInvoiceForCustomer) : page.items,
       nextCursor: page.nextCursor,
       hasMore: page.hasMore,
       pageSize: page.pageSize,
@@ -189,5 +219,58 @@ export async function PATCH(req: NextRequest) {
       { error: message },
       { status: err instanceof FirestoreUnavailableError ? 503 : 400 }
     );
+  }
+}
+
+export async function DELETE(req: NextRequest) {
+  const session = getAuthenticatedSessionFromRequest(req);
+  if (!session) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  const rate = checkVisitApiRateLimit(session.email);
+  if (!rate.allowed) {
+    return NextResponse.json({ error: 'Rate limit exceeded' }, { status: 429 });
+  }
+
+  try {
+    const body = await req.json();
+    const parsed = permanentDeleteInvoiceSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message || 'Invalid permanent deletion request' },
+        { status: 400 }
+      );
+    }
+
+    if (!verifyAdminPasscode(parsed.data.password)) {
+      return NextResponse.json(
+        { error: 'Incorrect administrator password. Permanent deletion aborted.' },
+        { status: 403 }
+      );
+    }
+
+    const repo = getVisitChittorgarhRepository();
+    const result = await deleteVisitInvoicePermanently(
+      repo,
+      parsed.data.id,
+      parsed.data.idempotencyKey
+    );
+
+    return NextResponse.json({
+      ...result,
+      repositoryMode: repo.mode,
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Failed to delete invoice permanently';
+    const status =
+      err instanceof FirestoreUnavailableError
+        ? 503
+        : message.includes('not found')
+          ? 404
+          : message.includes('retention-locked') || message.includes('Namespace mismatch')
+            ? 409
+            : 400;
+    return NextResponse.json({ error: message }, { status });
   }
 }

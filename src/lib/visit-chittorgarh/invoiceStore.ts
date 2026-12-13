@@ -78,6 +78,7 @@ export async function queryVisitInvoicesPage(
     statusFilter?: 'ALL' | VisitInvoiceStatus;
     searchQuery?: string;
     customerId?: string;
+    outstandingOnly?: boolean;
     includeTest?: boolean;
   }
 ): Promise<CursorPageResult<VisitChittorgarhInvoice> & { totalCount: number }> {
@@ -85,8 +86,10 @@ export async function queryVisitInvoicesPage(
   const statusFilter = options?.statusFilter || 'ALL';
   const q = (options?.searchQuery || '').trim().toLowerCase();
   const customerId = (options?.customerId || '').trim();
+  const outstandingOnly = Boolean(options?.outstandingOnly);
 
-  const hasFilter = statusFilter !== 'ALL' || Boolean(q) || Boolean(customerId);
+  const hasFilter =
+    statusFilter !== 'ALL' || Boolean(q) || Boolean(customerId) || outstandingOnly;
 
   const page = await repo.queryPage<VisitChittorgarhInvoice>({
     subcollection: 'invoices',
@@ -97,6 +100,9 @@ export async function queryVisitInvoicesPage(
     filterFn: hasFilter
       ? (inv) => {
           if (statusFilter !== 'ALL' && inv.status !== statusFilter) return false;
+          if (outstandingOnly && (inv.status === 'CANCELLED' || inv.balanceDue <= 0)) {
+            return false;
+          }
           if (customerId && inv.customerId !== customerId) return false;
           if (q) {
             const match =
@@ -644,41 +650,7 @@ export async function createOrUpdateVisitInvoice(
     await tx.setDoc(invoice);
     createdDocIds.push(`invoices/${invoice.id}`);
 
-    // 12. Aggregated Dashboard Summary Delta Update
     await applyInvoiceDeltaInTx(tx, isTest, existingToEdit, invoice, customerCreated);
-
-    // 13. Audit Logs
-    const auditInvoiceId = generateSecureId('audit');
-    await tx.setDoc({
-      id: auditInvoiceId,
-      docType: 'audit',
-      businessId: 'visit_chittorgarh',
-      action: isCreate ? 'INVOICE_CREATED' : 'INVOICE_UPDATED',
-      entityType: 'invoice',
-      entityId: invoice.id,
-      summary: `${isCreate ? 'Created' : 'Updated'} ${invoice.invoiceNumber} for ${customer.fullName} (₹${invoice.finalCustomerBilling.toFixed(2)})`,
-      actorEmail,
-      isTest,
-      testRunId,
-      createdAt: now,
-    });
-    createdDocIds.push(`audit_logs/${auditInvoiceId}`);
-
-    const auditAuthId = generateSecureId('audit');
-    await tx.setDoc({
-      id: auditAuthId,
-      docType: 'audit',
-      businessId: 'visit_chittorgarh',
-      action: authorization.revision > 1 ? 'INVOICE_REAUTHORIZED' : 'INVOICE_AUTHORIZED',
-      entityType: 'authorization',
-      entityId: invoice.id,
-      summary: `Authorized rev-${authorization.revision} of ${invoice.invoiceNumber} via ${authorization.mode} (${authorization.signatoryName})`,
-      actorEmail,
-      isTest,
-      testRunId,
-      createdAt: now,
-    });
-    createdDocIds.push(`audit_logs/${auditAuthId}`);
 
     return { invoice, deduplicated: false };
   });
@@ -773,20 +745,6 @@ export async function cancelVisitInvoice(
       });
     }
     await applyInvoiceDeltaInTx(tx, Boolean(existing.isTest), existing, updated, false);
-
-    await tx.setDoc({
-      id: generateSecureId('audit'),
-      docType: 'audit',
-      businessId: 'visit_chittorgarh',
-      action: 'INVOICE_CANCELLED',
-      entityType: 'invoice',
-      entityId: updated.id,
-      summary: `Cancelled ${updated.invoiceNumber}: ${cleanReason}`,
-      actorEmail,
-      isTest: Boolean(updated.isTest),
-      testRunId: updated.testRunId,
-      createdAt: now,
-    });
 
     return updated;
   });

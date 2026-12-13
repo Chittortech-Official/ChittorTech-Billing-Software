@@ -161,6 +161,56 @@ export class FirestoreVisitRepository implements VisitChittorgarhRepository {
     return snap.docs.map((d) => d.data() as T);
   }
 
+  async findInSubcollection<T extends VisitChittorgarhDoc>(
+    subcollection: VisitSubcollectionName,
+    field: string,
+    value: unknown,
+    limitCount = 500
+  ): Promise<T[]> {
+    const snap = await this.subcol(subcollection)
+      .where(field, '==', value)
+      .limit(limitCount)
+      .get();
+    return snap.docs.map((d) => d.data() as T);
+  }
+
+  async listSubcollectionIds(
+    subcollection: VisitSubcollectionName,
+    limitCount = 500
+  ): Promise<string[]> {
+    const snap = await this.subcol(subcollection)
+      .select()
+      .limit(limitCount)
+      .get();
+    return snap.docs.map((d) => d.id);
+  }
+
+  async deleteDocumentsBatch(
+    targets: Array<{ subcollection: VisitSubcollectionName; id: string }>
+  ): Promise<number> {
+    if (targets.length === 0) return 0;
+    const seen = new Set<string>();
+    const uniqueTargets = targets.filter((t) => {
+      const k = `${t.subcollection}/${t.id}`;
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+
+    const CHUNK_SIZE = 350;
+    let deletedCount = 0;
+    for (let i = 0; i < uniqueTargets.length; i += CHUNK_SIZE) {
+      const chunk = uniqueTargets.slice(i, i + CHUNK_SIZE);
+      const batch = this.db.batch();
+      for (const item of chunk) {
+        batch.delete(this.subcol(item.subcollection).doc(item.id));
+      }
+      await batch.commit();
+      deletedCount += chunk.length;
+    }
+    return deletedCount;
+  }
+
   /**
    * Genuine server-side cursor pagination using `orderBy(sortField, 'desc')`,
    * stable secondary ordering by document ID, and `startAfter(cursorSortVal, cursorId)`.
@@ -271,6 +321,10 @@ export class FirestoreVisitRepository implements VisitChittorgarhRepository {
             string,
             { subcol: VisitSubcollectionName; doc: VisitChittorgarhDoc }
           >();
+          const stagedDeletes = new Map<
+            string,
+            { subcol: VisitSubcollectionName; id: string }
+          >();
 
           const tx: VisitRepositoryTransaction = {
             getDoc: async <T extends VisitChittorgarhDoc>(
@@ -307,7 +361,9 @@ export class FirestoreVisitRepository implements VisitChittorgarhRepository {
                   ? 'settings'
                   : 'audit_logs');
 
-              const pending = stagedMap.get(`${inferredSubcol}/${id}`);
+              const key = `${inferredSubcol}/${id}`;
+              if (stagedDeletes.has(key)) return null;
+              const pending = stagedMap.get(key);
               if (pending) return sanitizeForFirestore(pending.doc as T);
 
               const snap = await fsTx.get(this.subcol(inferredSubcol).doc(id));
@@ -325,18 +381,31 @@ export class FirestoreVisitRepository implements VisitChittorgarhRepository {
                   .limit(limitCount)
               );
               const merged = new Map<string, VisitChittorgarhDoc>();
-              for (const d of snap.docs) merged.set(d.id, d.data() as VisitChittorgarhDoc);
-              for (const entry of stagedMap.values()) {
-                if (entry.doc.docType === docType) merged.set(entry.doc.id, entry.doc);
+              for (const d of snap.docs) {
+                if (!stagedDeletes.has(`${colName}/${d.id}`)) {
+                  merged.set(d.id, d.data() as VisitChittorgarhDoc);
+                }
+              }
+              for (const [k, entry] of stagedMap.entries()) {
+                if (entry.doc.docType === docType && !stagedDeletes.has(k)) {
+                  merged.set(entry.doc.id, entry.doc);
+                }
               }
               return Array.from(merged.values()) as T[];
             },
             setDoc: async <T extends VisitChittorgarhDoc>(doc: T) => {
               const colName = SUBCOLLECTION_BY_DOC_TYPE[doc.docType];
-              stagedMap.set(`${colName}/${doc.id}`, {
+              const key = `${colName}/${doc.id}`;
+              stagedDeletes.delete(key);
+              stagedMap.set(key, {
                 subcol: colName,
                 doc: sanitizeForFirestore(doc),
               });
+            },
+            deleteDoc: async (id: string, subcollection: VisitSubcollectionName) => {
+              const key = `${subcollection}/${id}`;
+              stagedMap.delete(key);
+              stagedDeletes.set(key, { subcol: subcollection, id });
             },
           };
 
@@ -347,6 +416,9 @@ export class FirestoreVisitRepository implements VisitChittorgarhRepository {
               this.subcol(entry.subcol).doc(entry.doc.id),
               sanitizeForFirestore(entry.doc)
             );
+          }
+          for (const del of stagedDeletes.values()) {
+            fsTx.delete(this.subcol(del.subcol).doc(del.id));
           }
 
           return result;

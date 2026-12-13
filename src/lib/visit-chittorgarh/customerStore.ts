@@ -5,7 +5,7 @@ import type {
   VisitRepositoryTransaction,
 } from './repository.ts';
 import { applyCustomerDeltaInTx, invalidateVisitSummaryCache } from './summaryService.ts';
-import type { VisitChittorgarhAuditEntry, VisitChittorgarhCustomer } from './types.ts';
+import type { VisitChittorgarhCustomer } from './types.ts';
 import { normalizePhoneDigits } from './validation.ts';
 
 export interface UpsertVisitCustomerInput {
@@ -101,6 +101,7 @@ export async function resolveOrCreateCustomerInTx(
   actorEmail: string,
   visitDate?: string
 ): Promise<{ customer: VisitChittorgarhCustomer; created: boolean }> {
+  void actorEmail;
   const now = new Date().toISOString();
   const normalizedPhone = normalizePhoneDigits(input.mobileNumber, input.dialCode);
 
@@ -153,21 +154,6 @@ export async function resolveOrCreateCustomerInTx(
   };
   await tx.setDoc(createdCustomer);
 
-  const auditEntry: VisitChittorgarhAuditEntry = {
-    id: generateSecureId('audit'),
-    docType: 'audit',
-    businessId: 'visit_chittorgarh',
-    action: 'CUSTOMER_CREATED',
-    entityType: 'customer',
-    entityId: customerId,
-    summary: `Created customer ${createdCustomer.fullName} (${createdCustomer.dialCode} ${createdCustomer.mobileNumber})`,
-    actorEmail,
-    isTest: Boolean(input.isTest),
-    testRunId: input.testRunId,
-    createdAt: now,
-  };
-  await tx.setDoc(auditEntry);
-
   return { customer: createdCustomer, created: true };
 }
 
@@ -180,21 +166,6 @@ export async function upsertVisitCustomer(
     const out = await resolveOrCreateCustomerInTx(tx, input, actorEmail);
     if (out.created) {
       await applyCustomerDeltaInTx(tx, Boolean(input.isTest), 1);
-    } else {
-      const audit: VisitChittorgarhAuditEntry = {
-        id: generateSecureId('audit'),
-        docType: 'audit',
-        businessId: 'visit_chittorgarh',
-        action: 'CUSTOMER_UPDATED',
-        entityType: 'customer',
-        entityId: out.customer.id,
-        summary: `Updated customer profile ${out.customer.fullName}`,
-        actorEmail,
-        isTest: Boolean(out.customer.isTest),
-        testRunId: out.customer.testRunId,
-        createdAt: new Date().toISOString(),
-      };
-      await tx.setDoc(audit);
     }
     return out;
   });
