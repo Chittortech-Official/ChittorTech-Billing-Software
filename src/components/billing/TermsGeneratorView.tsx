@@ -13,7 +13,7 @@ const DEFAULT_TERMS_MARKDOWN = `1. Scope of Work & Deliverables
 2. Payment Schedule & Late Fees
 **Standard Payment Terms:** Invoices are payable within 15 days of issue unless mutually agreed otherwise in writing.
 - Delayed payments beyond 15 days may attract an administrative interest charge of 1.5% per month.
-- Statutory GST (CGST/SGST or IGST) is charged extra as applicable under Indian tax regulations.
+- All billing amounts are stated in Indian Rupees (INR) unless specified otherwise.
 
 3. Intellectual Property & Licensing
 **Ownership Transfer:** Ownership of bespoke deliverables transfers to the Client only upon receipt of 100% of invoiced milestone payments.

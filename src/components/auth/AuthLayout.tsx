@@ -50,7 +50,7 @@ export const AuthLayout: React.FC<AuthLayoutProps> = ({ onAuthSuccess }) => {
           <span>ChittorTech Enterprise Infrastructure</span>
         </div>
         <div className="flex items-center gap-3">
-          <span className="hidden sm:inline text-slate-500">Multi-Business GST Billing System</span>
+          <span className="hidden sm:inline text-slate-500">Multi-Business Enterprise Billing System</span>
           <span className="inline-flex items-center gap-1 rounded bg-white border border-slate-200 px-2 py-0.5 text-[11px] font-medium text-slate-600 shadow-2xs">
             <ShieldCheck className="h-3 w-3 text-emerald-600" />
             <span>2FA Email OTP Secured</span>
@@ -87,17 +87,17 @@ export const AuthLayout: React.FC<AuthLayoutProps> = ({ onAuthSuccess }) => {
                   </span>
                 </div>
                 <p className="text-xs sm:text-sm font-semibold text-slate-600">
-                  ChittorTech • Mewari Achaar • Visit Chittorgarh
+                  ChittorTech • Visit Chittorgarh
                 </p>
               </div>
             </div>
 
             <div className="space-y-2.5">
               <h2 className="text-lg sm:text-xl font-bold text-slate-800 leading-snug">
-                Unified Multi-Business GST Invoicing &amp; Ledger Control
+                Unified Multi-Business Enterprise Billing &amp; Invoicing
               </h2>
               <p className="text-xs sm:text-sm text-slate-600 leading-relaxed max-w-lg">
-                Manage tax invoices, quotations, proformas, payment receipts, customer ledgers, and compliance reports across ChittorTech and its group entities inside a single synchronized workspace.
+                Manage standard invoices, quotations, proforma invoices, payment receipts, customer ledgers, and business records across ChittorTech and its group entities inside a single synchronized workspace.
               </p>
             </div>
 
@@ -118,8 +118,8 @@ export const AuthLayout: React.FC<AuthLayoutProps> = ({ onAuthSuccess }) => {
                   <FileText className="h-4 w-4" />
                 </div>
                 <div>
-                  <h3 className="text-xs font-bold text-slate-800">GST &amp; A4 PDF</h3>
-                  <p className="text-[11px] text-slate-500">CGST/SGST, IGST &amp; Print</p>
+                  <h3 className="text-xs font-bold text-slate-800">Standard Docs &amp; PDF</h3>
+                  <p className="text-[11px] text-slate-500">Invoices, Receipts &amp; Quotes</p>
                 </div>
               </div>
 
@@ -128,8 +128,8 @@ export const AuthLayout: React.FC<AuthLayoutProps> = ({ onAuthSuccess }) => {
                   <Database className="h-4 w-4" />
                 </div>
                 <div>
-                  <h3 className="text-xs font-bold text-slate-800">Firebase Linked</h3>
-                  <p className="text-[11px] text-slate-500">chittor-tech / billing_details</p>
+                  <h3 className="text-xs font-bold text-slate-800">Cloud Ledger Linked</h3>
+                  <p className="text-[11px] text-slate-500">Real-time database sync</p>
                 </div>
               </div>
 

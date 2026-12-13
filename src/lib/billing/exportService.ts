@@ -105,24 +105,40 @@ export function buildReportRows(
   });
 }
 
-export function exportReportToCsv(rows: ReportExportRow[], fileName: string): void {
-  const headers = [
-    'Document No',
-    'Issue Date',
-    'Business Entity',
-    'Document Type',
-    'Customer Name',
-    'Customer GSTIN',
-    'Taxable Value (INR)',
-    'CGST (INR)',
-    'SGST (INR)',
-    'IGST (INR)',
-    'Total GST (INR)',
-    'Grand Total (INR)',
-    'Paid (INR)',
-    'Balance Due (INR)',
-    'Status',
-  ];
+export function exportReportToCsv(
+  rows: ReportExportRow[],
+  fileName: string,
+  includeGst = false
+): void {
+  const headers = includeGst
+    ? [
+        'Document No',
+        'Issue Date',
+        'Business Entity',
+        'Document Type',
+        'Customer Name',
+        'Customer GSTIN',
+        'Taxable Value (INR)',
+        'CGST (INR)',
+        'SGST (INR)',
+        'IGST (INR)',
+        'Total GST (INR)',
+        'Grand Total (INR)',
+        'Paid (INR)',
+        'Balance Due (INR)',
+        'Status',
+      ]
+    : [
+        'Document No',
+        'Issue Date',
+        'Business Entity',
+        'Document Type',
+        'Customer Name',
+        'Grand Total (INR)',
+        'Paid (INR)',
+        'Balance Due (INR)',
+        'Status',
+      ];
 
   const escapeCsv = (val: string | number) => {
     const str = String(val ?? '');
@@ -135,23 +151,36 @@ export function exportReportToCsv(rows: ReportExportRow[], fileName: string): vo
   const lines = [
     headers.join(','),
     ...rows.map((r) =>
-      [
-        r.invoiceNumber,
-        r.issueDate,
-        r.businessName,
-        r.documentType,
-        r.customerName,
-        r.customerGstin,
-        r.taxableValue.toFixed(2),
-        r.cgstAmount.toFixed(2),
-        r.sgstAmount.toFixed(2),
-        r.igstAmount.toFixed(2),
-        r.totalGst.toFixed(2),
-        r.grandTotal.toFixed(2),
-        r.amountPaid.toFixed(2),
-        r.balanceDue.toFixed(2),
-        r.status,
-      ]
+      (includeGst
+        ? [
+            r.invoiceNumber,
+            r.issueDate,
+            r.businessName,
+            r.documentType,
+            r.customerName,
+            r.customerGstin,
+            r.taxableValue.toFixed(2),
+            r.cgstAmount.toFixed(2),
+            r.sgstAmount.toFixed(2),
+            r.igstAmount.toFixed(2),
+            r.totalGst.toFixed(2),
+            r.grandTotal.toFixed(2),
+            r.amountPaid.toFixed(2),
+            r.balanceDue.toFixed(2),
+            r.status,
+          ]
+        : [
+            r.invoiceNumber,
+            r.issueDate,
+            r.businessName,
+            r.documentType,
+            r.customerName,
+            r.grandTotal.toFixed(2),
+            r.amountPaid.toFixed(2),
+            r.balanceDue.toFixed(2),
+            r.status,
+          ]
+      )
         .map(escapeCsv)
         .join(',')
     ),
@@ -171,25 +200,40 @@ export function exportReportToCsv(rows: ReportExportRow[], fileName: string): vo
 export function exportReportToExcel(
   rows: ReportExportRow[],
   reportTitle: string,
-  fileName: string
+  fileName: string,
+  includeGst = false
 ): void {
-  const worksheetData = rows.map((r) => ({
-    'Document No': r.invoiceNumber,
-    'Issue Date': r.issueDate,
-    'Business Entity': r.businessName,
-    'Document Type': r.documentType,
-    'Customer Name': r.customerName,
-    'Customer GSTIN': r.customerGstin,
-    'Taxable Value': r.taxableValue,
-    CGST: r.cgstAmount,
-    SGST: r.sgstAmount,
-    IGST: r.igstAmount,
-    'Total GST': r.totalGst,
-    'Grand Total': r.grandTotal,
-    'Amount Paid': r.amountPaid,
-    'Balance Due': r.balanceDue,
-    Status: r.status,
-  }));
+  const worksheetData = rows.map((r) =>
+    includeGst
+      ? {
+          'Document No': r.invoiceNumber,
+          'Issue Date': r.issueDate,
+          'Business Entity': r.businessName,
+          'Document Type': r.documentType,
+          'Customer Name': r.customerName,
+          'Customer GSTIN': r.customerGstin,
+          'Taxable Value': r.taxableValue,
+          CGST: r.cgstAmount,
+          SGST: r.sgstAmount,
+          IGST: r.igstAmount,
+          'Total GST': r.totalGst,
+          'Grand Total': r.grandTotal,
+          'Amount Paid': r.amountPaid,
+          'Balance Due': r.balanceDue,
+          Status: r.status,
+        }
+      : {
+          'Document No': r.invoiceNumber,
+          'Issue Date': r.issueDate,
+          'Business Entity': r.businessName,
+          'Document Type': r.documentType,
+          'Customer Name': r.customerName,
+          'Grand Total': r.grandTotal,
+          'Amount Paid': r.amountPaid,
+          'Balance Due': r.balanceDue,
+          Status: r.status,
+        }
+  );
 
   const wb = XLSX.utils.book_new();
   const ws = XLSX.utils.json_to_sheet(worksheetData);
@@ -218,7 +262,8 @@ export function exportReportToSummaryPdf(
   rows: ReportExportRow[],
   title: string,
   subtitle: string,
-  fileName: string
+  fileName: string,
+  includeGst = false
 ): void {
   const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
 
@@ -246,53 +291,81 @@ export function exportReportToSummaryPdf(
   autoTable(pdf, {
     startY: 30,
     head: [
-      [
-        'Doc No',
-        'Date',
-        'Entity',
-        'Customer',
-        'GSTIN',
-        'Taxable',
-        'CGST',
-        'SGST',
-        'IGST',
-        'Grand Total',
-        'Paid',
-        'Due',
-        'Status',
-      ],
+      includeGst
+        ? [
+            'Doc No',
+            'Date',
+            'Entity',
+            'Customer',
+            'GSTIN',
+            'Taxable',
+            'CGST',
+            'SGST',
+            'IGST',
+            'Grand Total',
+            'Paid',
+            'Due',
+            'Status',
+          ]
+        : ['Doc No', 'Date', 'Entity', 'Type', 'Customer', 'Grand Total', 'Paid', 'Due', 'Status'],
     ],
-    body: rows.map((r) => [
-      r.invoiceNumber,
-      r.issueDate,
-      r.businessName,
-      r.customerName,
-      r.customerGstin,
-      r.taxableValue.toFixed(2),
-      r.cgstAmount.toFixed(2),
-      r.sgstAmount.toFixed(2),
-      r.igstAmount.toFixed(2),
-      r.grandTotal.toFixed(2),
-      r.amountPaid.toFixed(2),
-      r.balanceDue.toFixed(2),
-      r.status,
-    ]),
+    body: rows.map((r) =>
+      includeGst
+        ? [
+            r.invoiceNumber,
+            r.issueDate,
+            r.businessName,
+            r.customerName,
+            r.customerGstin,
+            r.taxableValue.toFixed(2),
+            r.cgstAmount.toFixed(2),
+            r.sgstAmount.toFixed(2),
+            r.igstAmount.toFixed(2),
+            r.grandTotal.toFixed(2),
+            r.amountPaid.toFixed(2),
+            r.balanceDue.toFixed(2),
+            r.status,
+          ]
+        : [
+            r.invoiceNumber,
+            r.issueDate,
+            r.businessName,
+            r.documentType,
+            r.customerName,
+            r.grandTotal.toFixed(2),
+            r.amountPaid.toFixed(2),
+            r.balanceDue.toFixed(2),
+            r.status,
+          ]
+    ),
     foot: [
-      [
-        'TOTAL',
-        `${rows.length} docs`,
-        '',
-        '',
-        '',
-        formatINR(totals.taxable, 'INR '),
-        '',
-        '',
-        formatINR(totals.gst, 'INR '),
-        formatINR(totals.grand, 'INR '),
-        formatINR(totals.paid, 'INR '),
-        formatINR(totals.due, 'INR '),
-        '',
-      ],
+      includeGst
+        ? [
+            'TOTAL',
+            `${rows.length} docs`,
+            '',
+            '',
+            '',
+            formatINR(totals.taxable, 'INR '),
+            '',
+            '',
+            formatINR(totals.gst, 'INR '),
+            formatINR(totals.grand, 'INR '),
+            formatINR(totals.paid, 'INR '),
+            formatINR(totals.due, 'INR '),
+            '',
+          ]
+        : [
+            'TOTAL',
+            `${rows.length} docs`,
+            '',
+            '',
+            '',
+            formatINR(totals.grand, 'INR '),
+            formatINR(totals.paid, 'INR '),
+            formatINR(totals.due, 'INR '),
+            '',
+          ],
     ],
     styles: { fontSize: 7.5, cellPadding: 2 },
     headStyles: { fillColor: [15, 23, 42], textColor: 255, fontStyle: 'bold' },

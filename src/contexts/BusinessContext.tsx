@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import {
   BillingCustomer,
   BillingInvoice,
@@ -9,7 +9,12 @@ import {
   BusinessId,
   BusinessProfile,
 } from '@/types';
-import { DEFAULT_BUSINESS_PROFILES, BUSINESS_ORDER } from '@/lib/billing/businesses';
+import {
+  DEFAULT_ACTIVE_BUSINESS_ID,
+  DEFAULT_BUSINESS_PROFILES,
+  BUSINESS_ORDER,
+  isBusinessWorkspaceActive,
+} from '@/lib/billing/businesses';
 import { useAuth } from './AuthContext';
 
 export interface CollectionStatusState {
@@ -38,13 +43,26 @@ interface BusinessContextType {
   refreshAllData: (targetBiz?: BusinessId) => Promise<void>;
 }
 
-const STORAGE_BUSINESS_KEY = 'chittortech_billing_active_business';
+export const STORAGE_BUSINESS_KEY = 'chittortech_billing_active_business';
+
+export function getStoredActiveBusinessId(): BusinessId {
+  if (typeof window === 'undefined') return DEFAULT_ACTIVE_BUSINESS_ID;
+  try {
+    const saved = sessionStorage.getItem(STORAGE_BUSINESS_KEY);
+    if (saved && BUSINESS_ORDER.includes(saved)) {
+      return saved;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return DEFAULT_ACTIVE_BUSINESS_ID;
+}
 
 const BusinessContext = createContext<BusinessContextType>({
   businesses: Object.values(DEFAULT_BUSINESS_PROFILES),
   businessMap: DEFAULT_BUSINESS_PROFILES,
-  activeBusinessId: 'chittortech',
-  activeBusiness: DEFAULT_BUSINESS_PROFILES.chittortech,
+  activeBusinessId: DEFAULT_ACTIVE_BUSINESS_ID,
+  activeBusiness: DEFAULT_BUSINESS_PROFILES[DEFAULT_ACTIVE_BUSINESS_ID],
   setActiveBusinessId: () => {},
   collectionStatus: null,
   invoices: [],
@@ -58,11 +76,13 @@ const BusinessContext = createContext<BusinessContextType>({
 });
 
 export function BusinessProvider({ children }: { children: React.ReactNode }) {
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const [businesses, setBusinesses] = useState<BusinessProfile[]>(
     BUSINESS_ORDER.map((id) => DEFAULT_BUSINESS_PROFILES[id])
   );
-  const [activeBusinessId, setActiveBusinessIdState] = useState<BusinessId>('chittortech');
+  const [activeBusinessId, setActiveBusinessIdState] = useState<BusinessId>(
+    DEFAULT_ACTIVE_BUSINESS_ID
+  );
   const [collectionStatus, setCollectionStatus] = useState<CollectionStatusState | null>(null);
 
   const [invoices, setInvoices] = useState<BillingInvoice[]>([]);
@@ -70,40 +90,60 @@ export function BusinessProvider({ children }: { children: React.ReactNode }) {
   const [products, setProducts] = useState<BillingProduct[]>([]);
   const [payments, setPayments] = useState<BillingPayment[]>([]);
   const [dataLoading, setDataLoading] = useState(false);
+  const hasStatusLoadedRef = useRef(false);
 
-  // Restore active business from sessionStorage cleanly
+  // Restore valid workspace selection during an authenticated refresh; reset deprecated or missing entries to Visit Chittorgarh
   useEffect(() => {
     try {
       const saved = sessionStorage.getItem(STORAGE_BUSINESS_KEY);
       if (saved && BUSINESS_ORDER.includes(saved)) {
         setActiveBusinessIdState(saved);
+      } else {
+        setActiveBusinessIdState(DEFAULT_ACTIVE_BUSINESS_ID);
+        if (saved) {
+          sessionStorage.setItem(STORAGE_BUSINESS_KEY, DEFAULT_ACTIVE_BUSINESS_ID);
+        }
       }
     } catch {
       // ignore storage errors
     }
   }, []);
 
+  // Ensure a fresh authenticated login always starts on Visit Chittorgarh once logged out or unauthenticated
+  useEffect(() => {
+    if (!authLoading && !user) {
+      setActiveBusinessIdState(DEFAULT_ACTIVE_BUSINESS_ID);
+      try {
+        sessionStorage.removeItem(STORAGE_BUSINESS_KEY);
+      } catch {
+        // ignore storage errors
+      }
+    }
+  }, [authLoading, user]);
+
   const setActiveBusinessId = useCallback((id: BusinessId) => {
-    setActiveBusinessIdState(id);
+    const nextId = BUSINESS_ORDER.includes(id) ? id : DEFAULT_ACTIVE_BUSINESS_ID;
+    setActiveBusinessIdState(nextId);
     try {
-      sessionStorage.setItem(STORAGE_BUSINESS_KEY, id);
+      sessionStorage.setItem(STORAGE_BUSINESS_KEY, nextId);
     } catch {
       // ignore storage errors
     }
   }, []);
 
   const refreshStatus = useCallback(async () => {
-    if (!user) return;
+    if (!user || activeBusinessId === 'visit_chittorgarh') return;
     try {
       const res = await fetch('/api/billing/status', { cache: 'no-store' });
       if (res.ok) {
         const data = await res.json();
         setCollectionStatus(data);
+        hasStatusLoadedRef.current = true;
       }
     } catch {
       // ignore transient error
     }
-  }, [user]);
+  }, [user, activeBusinessId]);
 
   const refreshBusinesses = useCallback(async () => {
     if (!user) return;
@@ -112,7 +152,10 @@ export function BusinessProvider({ children }: { children: React.ReactNode }) {
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data.businesses) && data.businesses.length > 0) {
-          setBusinesses(data.businesses);
+          const activeOnly = (data.businesses as BusinessProfile[]).filter((b) =>
+            BUSINESS_ORDER.includes(b.id)
+          );
+          if (activeOnly.length > 0) setBusinesses(activeOnly);
         }
       }
     } catch {
@@ -124,6 +167,36 @@ export function BusinessProvider({ children }: { children: React.ReactNode }) {
     async (targetBiz?: BusinessId) => {
       if (!user) return;
       const bizId = targetBiz || activeBusinessId;
+
+      // Dedicated Visit Chittorgarh namespace & suspended workspaces must NEVER fire legacy /api/billing/* preloads
+      if (bizId === 'visit_chittorgarh') {
+        setInvoices([]);
+        setCustomers([]);
+        setProducts([]);
+        setPayments([]);
+        return;
+      }
+
+      // Avoid billing API reads and clear active records while viewing a suspended workspace
+      if (!isBusinessWorkspaceActive(bizId)) {
+        setInvoices([]);
+        setCustomers([]);
+        setProducts([]);
+        setPayments([]);
+        if (!hasStatusLoadedRef.current) {
+          try {
+            const statusRes = await fetch('/api/billing/status', { cache: 'no-store' });
+            if (statusRes.ok) {
+              setCollectionStatus(await statusRes.json());
+              hasStatusLoadedRef.current = true;
+            }
+          } catch {
+            // ignore transient status error
+          }
+        }
+        return;
+      }
+
       setDataLoading(true);
       try {
         const [statusRes, bizRes, invRes, custRes, prodRes, payRes] = await Promise.all([
@@ -135,11 +208,17 @@ export function BusinessProvider({ children }: { children: React.ReactNode }) {
           fetch(`/api/billing/payments?businessId=${encodeURIComponent(bizId)}`, { cache: 'no-store' }),
         ]);
 
-        if (statusRes.ok) setCollectionStatus(await statusRes.json());
+        if (statusRes.ok) {
+          setCollectionStatus(await statusRes.json());
+          hasStatusLoadedRef.current = true;
+        }
         if (bizRes.ok) {
           const bData = await bizRes.json();
           if (Array.isArray(bData.businesses) && bData.businesses.length > 0) {
-            setBusinesses(bData.businesses);
+            const activeOnly = (bData.businesses as BusinessProfile[]).filter((b) =>
+              BUSINESS_ORDER.includes(b.id)
+            );
+            if (activeOnly.length > 0) setBusinesses(activeOnly);
           }
         }
         if (invRes.ok) {
@@ -176,6 +255,7 @@ export function BusinessProvider({ children }: { children: React.ReactNode }) {
       setProducts([]);
       setPayments([]);
       setCollectionStatus(null);
+      hasStatusLoadedRef.current = false;
     }
   }, [user, activeBusinessId, refreshAllData]);
 
@@ -187,7 +267,7 @@ export function BusinessProvider({ children }: { children: React.ReactNode }) {
   const activeBusiness =
     businessMap[activeBusinessId] ||
     DEFAULT_BUSINESS_PROFILES[activeBusinessId] ||
-    DEFAULT_BUSINESS_PROFILES.chittortech;
+    DEFAULT_BUSINESS_PROFILES[DEFAULT_ACTIVE_BUSINESS_ID];
 
   return (
     <BusinessContext.Provider

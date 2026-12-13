@@ -10,7 +10,7 @@ import {
   InvoiceStatus,
 } from '@/types';
 import { getFirebaseAdminDb, isFirebaseAdminConfigured } from './admin';
-import { DEFAULT_BUSINESS_PROFILES, getDocumentPrefix } from '@/lib/billing/businesses';
+import { BUSINESS_ORDER, DEFAULT_BUSINESS_PROFILES, getDocumentPrefix } from '@/lib/billing/businesses';
 import { calculateInvoiceTotals, getIndianFinancialYear, round2 } from '@/lib/billing/gstEngine';
 import { generateSecureId } from '@/lib/mail/mailer';
 
@@ -140,7 +140,7 @@ export async function listBusinessProfiles(): Promise<{
         .get();
       snap.forEach((docSnap) => {
         const data = docSnap.data() as BusinessProfile;
-        if (data?.id) {
+        if (data?.id && BUSINESS_ORDER.includes(data.id)) {
           merged[data.id] = {
             ...(merged[data.id] || {}),
             ...data,
@@ -376,7 +376,9 @@ export async function listInvoices(businessId?: BusinessId): Promise<BillingInvo
   const items: BillingInvoice[] = [];
   snap.forEach((d) => {
     const data = d.data() as BillingInvoice;
-    if (!businessId || data.businessId === businessId) {
+    if (businessId) {
+      if (data.businessId === businessId) items.push(data);
+    } else if (BUSINESS_ORDER.includes(data.businessId)) {
       items.push(data);
     }
   });

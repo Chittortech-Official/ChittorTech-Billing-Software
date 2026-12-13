@@ -8,11 +8,8 @@ import {
   FileText,
   FileCheck2,
   Users,
-  Package,
-  Wallet,
-  BarChart3,
-  ScrollText,
   Settings,
+  Handshake,
   Database,
   AlertTriangle,
   ArrowRight,
@@ -23,33 +20,44 @@ import {
 import { useBusiness } from '@/contexts/BusinessContext';
 import { BillingDocumentType, BillingInvoice, DashboardTab } from '@/types';
 import { formatDateDDMMYYYY, formatINR } from '@/lib/billing/gstEngine';
+import { BILLING_FEATURE_FLAGS } from '@/lib/billing/featureFlags';
+import {
+  DEFAULT_ACTIVE_BUSINESS_ID,
+  isBusinessWorkspaceActive,
+} from '@/lib/billing/businesses';
+import {
+  getNavigationTabsForBusiness,
+  isTabAllowedForBusiness,
+  NavIconKey,
+  resolveTabForBusiness,
+} from '@/lib/billing/navigation';
 import { InvoiceBuilder } from './InvoiceBuilder';
 import { InvoicesListView } from './InvoicesListView';
 import { CustomersView } from './CustomersView';
-import { ProductsView } from './ProductsView';
-import { PaymentsView } from './PaymentsView';
-import { ReportsView } from './ReportsView';
-import { TermsGeneratorView } from './TermsGeneratorView';
 import { BusinessSettingsView } from './BusinessSettingsView';
+import { WorkspaceUnderDevelopment } from './WorkspaceUnderDevelopment';
+import { SawariyaJiPartnershipView } from './SawariyaJiPartnershipView';
 import { InvoicePreviewModal } from './templates/InvoicePreviewModal';
+import type { VisitChittorgarhInvoice } from '@/lib/visit-chittorgarh/types';
+import { VisitChittorgarhDashboardOverview } from '../visit-chittorgarh/VisitChittorgarhDashboardOverview';
+import { VisitChittorgarhInvoiceWizard } from '../visit-chittorgarh/VisitChittorgarhInvoiceWizard';
+import { VisitChittorgarhInvoicesView } from '../visit-chittorgarh/VisitChittorgarhInvoicesView';
+import { VisitChittorgarhCustomersView } from '../visit-chittorgarh/VisitChittorgarhCustomersView';
 
 interface BillingDashboardProps {
   activeTab: DashboardTab;
   onTabChange: (tab: DashboardTab) => void;
 }
 
-const NAV_TABS: { id: DashboardTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { id: 'new_invoice', label: 'New Document', icon: FilePlus2 },
-  { id: 'invoices', label: 'Invoices & Receipts', icon: FileText },
-  { id: 'quotations', label: 'Quotations & Proforma', icon: FileCheck2 },
-  { id: 'customers', label: 'Customers', icon: Users },
-  { id: 'products', label: 'Catalog', icon: Package },
-  { id: 'payments', label: 'Payments', icon: Wallet },
-  { id: 'reports', label: 'GST Reports', icon: BarChart3 },
-  { id: 'terms', label: 'Terms Builder', icon: ScrollText },
-  { id: 'business_settings', label: 'Businesses & Audit', icon: Settings },
-];
+const TAB_ICONS: Record<NavIconKey, React.ComponentType<{ className?: string }>> = {
+  dashboard: LayoutDashboard,
+  new_document: FilePlus2,
+  invoices: FileText,
+  quotations: FileCheck2,
+  customers: Users,
+  partnership: Handshake,
+  business_settings: Settings,
+};
 
 export const BillingDashboard: React.FC<BillingDashboardProps> = ({
   activeTab,
@@ -71,8 +79,52 @@ export const BillingDashboard: React.FC<BillingDashboardProps> = ({
 
   const [editingInvoice, setEditingInvoice] = useState<BillingInvoice | null>(null);
   const [duplicateInvoice, setDuplicateInvoice] = useState<BillingInvoice | null>(null);
-  const [defaultDocType, setDefaultDocType] = useState<BillingDocumentType>('TAX_INVOICE');
+  const [defaultDocType, setDefaultDocType] = useState<BillingDocumentType>(
+    BILLING_FEATURE_FLAGS.gstEnabled ? 'TAX_INVOICE' : 'SERVICE_INVOICE'
+  );
   const [quickPreviewInvoice, setQuickPreviewInvoice] = useState<BillingInvoice | null>(null);
+  const [visitEditingInvoice, setVisitEditingInvoice] = useState<VisitChittorgarhInvoice | null>(null);
+  const [visitWizardDirty, setVisitWizardDirty] = useState(false);
+  const [pendingLeaveTab, setPendingLeaveTab] = useState<DashboardTab | null>(null);
+
+  const isVisitChittorgarh = activeBusiness.id === 'visit_chittorgarh';
+  const isWorkspaceActive = isBusinessWorkspaceActive(activeBusiness.id);
+  const navTabs = useMemo(
+    () => getNavigationTabsForBusiness(activeBusiness.id),
+    [activeBusiness.id]
+  );
+  const effectiveTab = resolveTabForBusiness(activeBusiness.id, activeTab);
+  const allowQuotationsTab = isTabAllowedForBusiness(activeBusiness.id, 'quotations');
+  const allowSettingsTab = isTabAllowedForBusiness(activeBusiness.id, 'business_settings');
+
+  // Clear open drafts, duplicates, or preview modals whenever switching workspaces
+  useEffect(() => {
+    if (!isWorkspaceActive) {
+      setEditingInvoice(null);
+      setDuplicateInvoice(null);
+      setQuickPreviewInvoice(null);
+    }
+    setVisitEditingInvoice(null);
+    setVisitWizardDirty(false);
+    setPendingLeaveTab(null);
+  }, [isWorkspaceActive, activeBusiness.id]);
+
+  const requestTabChange = (targetTab: DashboardTab) => {
+    if (
+      isVisitChittorgarh &&
+      effectiveTab === 'new_invoice' &&
+      targetTab !== 'new_invoice' &&
+      visitWizardDirty
+    ) {
+      setPendingLeaveTab(targetTab);
+      return;
+    }
+    if (targetTab !== 'new_invoice') {
+      setEditingInvoice(null);
+      setDuplicateInvoice(null);
+    }
+    onTabChange(targetTab);
+  };
 
   // Subtle LMS GSAP tab entrance transition respecting prefers-reduced-motion
   useEffect(() => {
@@ -103,7 +155,9 @@ export const BillingDashboard: React.FC<BillingDashboardProps> = ({
     return { totalBilled, totalCollected, totalPending, totalGst, paidCount };
   }, [entityInvoices]);
 
-  const startNewDocument = (docType: BillingDocumentType = 'TAX_INVOICE') => {
+  const startNewDocument = (
+    docType: BillingDocumentType = BILLING_FEATURE_FLAGS.gstEnabled ? 'TAX_INVOICE' : 'SERVICE_INVOICE'
+  ) => {
     setEditingInvoice(null);
     setDuplicateInvoice(null);
     setDefaultDocType(docType);
@@ -125,49 +179,52 @@ export const BillingDashboard: React.FC<BillingDashboardProps> = ({
   };
 
   return (
-    <div className="w-full space-y-6">
-      {/* Top Horizontal Floating Navigation Bar (Exact LMS LaboratoryDashboard Bar) */}
-      <div className="w-full bg-[#EAF3FF] rounded-2xl border border-[#D6E8FF] shadow-2xs p-1.5 overflow-x-auto">
-        <nav className="flex items-stretch gap-1 w-full min-w-max">
-          {NAV_TABS.map((tab) => {
-            const Icon = tab.icon;
-            const isActive = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => {
-                  if (tab.id !== 'new_invoice') {
-                    setEditingInvoice(null);
-                    setDuplicateInvoice(null);
-                  }
-                  onTabChange(tab.id);
-                }}
-                className={`flex-auto inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
-                  isActive
-                    ? 'bg-[#D6E8FF] text-[#2563EB] shadow-2xs'
-                    : 'text-[#334155] hover:bg-white/60 hover:text-[#2563EB]'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5 shrink-0" />
-                <span>{tab.label}</span>
-              </button>
-            );
-          })}
-        </nav>
+    <div className="w-full space-y-5">
+      {/* Opaque Sticky Horizontal Navigation Bar directly beneath h-16 Header (prevents content overlap/clipping) */}
+      <div className="sticky top-16 z-30 bg-[#F5F8FC] pt-1 pb-2 -mx-1 px-1">
+        <div className="w-full bg-[#EAF3FF] rounded-2xl border border-[#D6E8FF] shadow-xs p-1.5">
+          <nav
+            aria-label="Primary Billing Navigation"
+            className="grid grid-cols-2 sm:grid-cols-3 lg:flex lg:items-stretch gap-1.5 w-full"
+          >
+            {navTabs.map((tab) => {
+              const Icon = TAB_ICONS[tab.iconKey];
+              const isActive = effectiveTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => requestTabChange(tab.id)}
+                  className={`lg:flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
+                    isActive
+                      ? 'bg-[#D6E8FF] text-[#2563EB] shadow-2xs'
+                      : 'text-[#334155] hover:bg-white/60 hover:text-[#2563EB]'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+        </div>
       </div>
 
-      {/* Firestore Manual Collection Setup Alert (if billing_details has 0 docs) */}
-      {collectionStatus && !collectionStatus.collectionReady && (
+      {/* Database Connection Pending Alert (if legacy entity setup is incomplete) */}
+      {isWorkspaceActive &&
+        !isVisitChittorgarh &&
+        effectiveTab !== 'partnership' &&
+        collectionStatus &&
+        !collectionStatus.collectionReady && (
         <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-900">
           <div className="flex items-start gap-3">
             <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
             <div>
               <p className="font-bold">
-                Firestore Collection &quot;billing_details&quot; Not Yet Initialized in Firebase Console
+                Cloud Ledger Connection Setup Needed
               </p>
               <p className="text-[11px] mt-0.5 leading-relaxed">
-                {collectionStatus.message} Application code intentionally does NOT auto-create collections. Once you create <code className="font-mono font-bold">billing_details</code> manually inside project <code className="font-mono font-bold">{collectionStatus.projectId}</code>, click Recheck Connection.
+                {collectionStatus.message} Please complete workspace database initialization and recheck connection.
               </p>
             </div>
           </div>
@@ -184,7 +241,58 @@ export const BillingDashboard: React.FC<BillingDashboardProps> = ({
 
       {/* Main Active Tab Canvas */}
       <div ref={contentRef}>
-        {activeTab === 'dashboard' && (
+        {effectiveTab === 'partnership' ? (
+          <SawariyaJiPartnershipView />
+        ) : !isWorkspaceActive ? (
+          <WorkspaceUnderDevelopment
+            onSwitchToVisitChittorgarh={() => {
+              setActiveBusinessId(DEFAULT_ACTIVE_BUSINESS_ID);
+              onTabChange('dashboard');
+            }}
+          />
+        ) : isVisitChittorgarh ? (
+          <>
+            {effectiveTab === 'dashboard' && (
+              <VisitChittorgarhDashboardOverview
+                onNavigateTab={onTabChange}
+                onCreateNewInvoice={() => {
+                  setVisitEditingInvoice(null);
+                  onTabChange('new_invoice');
+                }}
+              />
+            )}
+
+            {effectiveTab === 'new_invoice' && (
+              <VisitChittorgarhInvoiceWizard
+                key={`vc-wizard-${visitEditingInvoice?.id || 'new'}`}
+                initialInvoice={visitEditingInvoice}
+                onDirtyChange={setVisitWizardDirty}
+                onSavedNavigateToList={() => {
+                  setVisitEditingInvoice(null);
+                  setVisitWizardDirty(false);
+                  onTabChange('invoices');
+                }}
+              />
+            )}
+
+            {effectiveTab === 'invoices' && (
+              <VisitChittorgarhInvoicesView
+                onCreateNew={() => {
+                  setVisitEditingInvoice(null);
+                  onTabChange('new_invoice');
+                }}
+                onEditInvoice={(inv) => {
+                  setVisitEditingInvoice(inv);
+                  onTabChange('new_invoice');
+                }}
+              />
+            )}
+
+            {effectiveTab === 'customers' && <VisitChittorgarhCustomersView />}
+          </>
+        ) : (
+          <>
+            {effectiveTab === 'dashboard' && (
           <div className="space-y-6">
             {/* Welcome / Active Entity Overview Card (Exact LMS LaboratoryDashboard Welcome Banner) */}
             <div className="rounded-2xl border border-[#E2E8F0] bg-[#FFFFFF] p-6 sm:p-7 shadow-2xs">
@@ -207,7 +315,13 @@ export const BillingDashboard: React.FC<BillingDashboardProps> = ({
                     <span className="font-mono font-bold text-[#2563EB]">
                       {activeBusiness.invoicePrefix}
                     </span>
-                    {activeBusiness.gstin ? ` • GSTIN: ${activeBusiness.gstin}` : ' • Configure GSTIN in Settings'}
+                    {BILLING_FEATURE_FLAGS.gstEnabled
+                      ? activeBusiness.gstin
+                        ? ` • GSTIN: ${activeBusiness.gstin}`
+                        : ' • Configure GSTIN in Settings'
+                      : activeBusiness.state
+                      ? ` • ${activeBusiness.state}`
+                      : ''}
                   </p>
                 </div>
 
@@ -222,7 +336,11 @@ export const BillingDashboard: React.FC<BillingDashboardProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => startNewDocument('TAX_INVOICE')}
+                    onClick={() =>
+                      startNewDocument(
+                        BILLING_FEATURE_FLAGS.gstEnabled ? 'TAX_INVOICE' : 'SERVICE_INVOICE'
+                      )
+                    }
                     className="inline-flex items-center gap-2 rounded-xl bg-[#2563EB] hover:bg-blue-700 px-5 py-2.5 text-xs font-bold text-white shadow-sm"
                   >
                     <FilePlus2 className="w-4 h-4" />
@@ -270,17 +388,31 @@ export const BillingDashboard: React.FC<BillingDashboardProps> = ({
                 </p>
               </div>
 
-              <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-2xs">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
-                  GST Liability &amp; Clients
-                </p>
-                <div className="text-2xl font-extrabold text-[#2563EB] font-mono mt-1.5">
-                  {formatINR(metrics.totalGst, activeBusiness.defaultCurrency)}
+              {BILLING_FEATURE_FLAGS.gstEnabled ? (
+                <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-2xs">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
+                    GST Liability &amp; Clients
+                  </p>
+                  <div className="text-2xl font-extrabold text-[#2563EB] font-mono mt-1.5">
+                    {formatINR(metrics.totalGst, activeBusiness.defaultCurrency)}
+                  </div>
+                  <p className="text-[11px] text-[#64748B] mt-1">
+                    {customers.length} saved customer account(s)
+                  </p>
                 </div>
-                <p className="text-[11px] text-[#64748B] mt-1">
-                  {customers.length} saved customer account(s)
-                </p>
-              </div>
+              ) : (
+                <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-2xs">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
+                    Total Customers ({activeBusiness.tradeName})
+                  </p>
+                  <div className="text-2xl font-extrabold text-[#2563EB] font-mono mt-1.5">
+                    {customers.length}
+                  </div>
+                  <p className="text-[11px] text-[#64748B] mt-1">
+                    Saved client accounts
+                  </p>
+                </div>
+              )}
             </div>
 
             {/* 8/4 Split Grid (Exact LMS Dashboard grid-cols-1 lg:grid-cols-12 gap-6) */}
@@ -313,7 +445,11 @@ export const BillingDashboard: React.FC<BillingDashboardProps> = ({
                     </p>
                     <button
                       type="button"
-                      onClick={() => startNewDocument('TAX_INVOICE')}
+                      onClick={() =>
+                        startNewDocument(
+                          BILLING_FEATURE_FLAGS.gstEnabled ? 'TAX_INVOICE' : 'SERVICE_INVOICE'
+                        )
+                      }
                       className="inline-flex items-center gap-1.5 rounded-xl bg-[#2563EB] px-4 py-2 text-xs font-bold text-white"
                     >
                       Create First Invoice
@@ -373,10 +509,13 @@ export const BillingDashboard: React.FC<BillingDashboardProps> = ({
                 <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
                   <div className="flex items-center justify-between">
                     <h3 className="text-sm font-bold text-[#0F172A]">ChittorTech Group Switcher</h3>
-                    <span className="text-[10px] font-bold text-[#2563EB]">3 Entities</span>
+                    <span className="text-[10px] font-bold text-[#2563EB]">
+                      {businesses.length} Entities
+                    </span>
                   </div>
                   <div className="space-y-2">
                     {businesses.map((b) => {
+                      const bActive = isBusinessWorkspaceActive(b.id);
                       const count = invoices.filter(
                         (i) => i.businessId === b.id && i.status !== 'CANCELLED'
                       ).length;
@@ -395,10 +534,16 @@ export const BillingDashboard: React.FC<BillingDashboardProps> = ({
                           <div>
                             <p className="text-xs font-bold">{b.tradeName}</p>
                             <p className="text-[10px] text-slate-500">
-                              {b.isParent ? 'Parent Entity' : 'Subsidiary'} • Prefix {b.invoicePrefix}
+                              {b.isParent ? 'Parent Organization' : 'Group Entity'} • Prefix {b.invoicePrefix}
                             </p>
                           </div>
-                          <span className="font-mono text-xs font-bold">{count} docs</span>
+                          {bActive ? (
+                            <span className="font-mono text-xs font-bold">{count} docs</span>
+                          ) : (
+                            <span className="rounded-full border border-[#FDE68A] bg-[#FEF3C7] px-2 py-0.5 text-[10px] font-bold text-[#B45309]">
+                              In Progress
+                            </span>
+                          )}
                         </button>
                       );
                     })}
@@ -410,45 +555,61 @@ export const BillingDashboard: React.FC<BillingDashboardProps> = ({
                   <div className="grid grid-cols-2 gap-2 text-xs">
                     <button
                       type="button"
-                      onClick={() => startNewDocument('TAX_INVOICE')}
+                      onClick={() =>
+                        startNewDocument(
+                          BILLING_FEATURE_FLAGS.gstEnabled ? 'TAX_INVOICE' : 'SERVICE_INVOICE'
+                        )
+                      }
                       className="rounded-xl border border-blue-200 bg-[#EAF3FF] px-3 py-2.5 font-bold text-[#2563EB] hover:bg-[#D6E8FF] text-left"
                     >
-                      + GST Invoice
+                      {BILLING_FEATURE_FLAGS.gstEnabled ? '+ GST Invoice' : '+ New Invoice'}
                     </button>
+                    {allowQuotationsTab ? (
+                      <button
+                        type="button"
+                        onClick={() => startNewDocument('QUOTATION')}
+                        className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-bold text-slate-700 hover:bg-slate-100 text-left"
+                      >
+                        + Quotation
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => startNewDocument('PAYMENT_RECEIPT')}
+                        className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-bold text-slate-700 hover:bg-slate-100 text-left"
+                      >
+                        + Payment Receipt
+                      </button>
+                    )}
                     <button
                       type="button"
-                      onClick={() => startNewDocument('QUOTATION')}
-                      className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-bold text-slate-700 hover:bg-slate-100 text-left"
-                    >
-                      + Quotation
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onTabChange('payments')}
+                      onClick={() => onTabChange('invoices')}
                       className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 font-bold text-emerald-800 hover:bg-emerald-100 text-left"
                     >
-                      Post Payment
+                      Record Payment
                     </button>
                     <button
                       type="button"
-                      onClick={() => onTabChange('reports')}
+                      onClick={() => onTabChange('customers')}
                       className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-bold text-slate-700 hover:bg-slate-100 text-left"
                     >
-                      GSTR-1 Export
+                      + Customers
                     </button>
                   </div>
                   <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
                     <span className="inline-flex items-center gap-1">
                       <Database className="w-3.5 h-3.5 text-[#0F9D92]" />
-                      Collection: billing_details
+                      Cloud Ledger Active
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => onTabChange('business_settings')}
-                      className="font-bold text-[#2563EB] hover:underline"
-                    >
-                      Configure
-                    </button>
+                    {allowSettingsTab && (
+                      <button
+                        type="button"
+                        onClick={() => onTabChange('business_settings')}
+                        className="font-bold text-[#2563EB] hover:underline"
+                      >
+                        Configure
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
@@ -456,7 +617,7 @@ export const BillingDashboard: React.FC<BillingDashboardProps> = ({
           </div>
         )}
 
-        {activeTab === 'new_invoice' && (
+        {effectiveTab === 'new_invoice' && (
           <InvoiceBuilder
             key={`${activeBusiness.id}-${editingInvoice?.id || duplicateInvoice?.id || defaultDocType}`}
             initialInvoice={editingInvoice}
@@ -470,27 +631,76 @@ export const BillingDashboard: React.FC<BillingDashboardProps> = ({
           />
         )}
 
-        {(activeTab === 'invoices' || activeTab === 'quotations') && (
+        {(effectiveTab === 'invoices' || effectiveTab === 'quotations') && (
           <InvoicesListView
-            mode={activeTab === 'quotations' ? 'quotations' : 'invoices'}
+            mode={effectiveTab === 'quotations' ? 'quotations' : 'invoices'}
             onEditInvoice={handleEditFromList}
             onDuplicateInvoice={handleDuplicateFromList}
             onCreateNew={startNewDocument}
           />
         )}
 
-        {activeTab === 'customers' && <CustomersView />}
-        {activeTab === 'products' && <ProductsView />}
-        {activeTab === 'payments' && <PaymentsView />}
-        {activeTab === 'reports' && <ReportsView />}
-        {activeTab === 'terms' && <TermsGeneratorView />}
-        {activeTab === 'business_settings' && <BusinessSettingsView />}
+        {effectiveTab === 'customers' && <CustomersView />}
+        {effectiveTab === 'business_settings' && <BusinessSettingsView />}
+          </>
+        )}
       </div>
 
-      <InvoicePreviewModal
-        invoice={quickPreviewInvoice}
-        onClose={() => setQuickPreviewInvoice(null)}
-      />
+      {isWorkspaceActive && (
+        <InvoicePreviewModal
+          invoice={quickPreviewInvoice}
+          onClose={() => setQuickPreviewInvoice(null)}
+        />
+      )}
+
+      {/* Unsaved Invoice Changes Confirmation Modal (Correction 04) */}
+      {pendingLeaveTab && (
+        <div className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="unsaved-invoice-title"
+            className="bg-white border border-slate-200 rounded-2xl w-full max-w-md p-5 sm:p-6 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-700 shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 id="unsaved-invoice-title" className="text-sm font-bold text-slate-900">
+                  Unsaved Invoice Changes
+                </h3>
+                <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                  You have unsaved customer or tourism billing entries in the active invoice wizard. Leaving now will discard your current draft.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setPendingLeaveTab(null)}
+                className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors"
+              >
+                Continue Editing
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = pendingLeaveTab;
+                  setPendingLeaveTab(null);
+                  setVisitEditingInvoice(null);
+                  setVisitWizardDirty(false);
+                  onTabChange(target);
+                }}
+                className="px-4 py-2 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold transition-colors"
+              >
+                Discard Draft &amp; Leave
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

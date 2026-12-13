@@ -14,6 +14,7 @@ import {
 import { useBusiness } from '@/contexts/BusinessContext';
 import { useConfirmationModal } from '@/contexts/ConfirmationModalContext';
 import { getPendingBusinessFields, INDIAN_STATES } from '@/lib/billing/businesses';
+import { BILLING_FEATURE_FLAGS } from '@/lib/billing/featureFlags';
 import { BillingAuditEntry, BusinessProfile, InvoiceTemplateId } from '@/types';
 import { formatDateDDMMYYYY } from '@/lib/billing/gstEngine';
 
@@ -97,7 +98,7 @@ export const BusinessSettingsView: React.FC = () => {
       await refreshStatus();
       showSuccess({
         title: 'Business Profile Saved',
-        message: `${form.tradeName} legal, GST, banking, and numbering rules persisted to billing_details.`,
+        message: `${form.tradeName} legal, banking, and numbering rules persisted to billing_details.`,
         duration: 2600,
       });
     } catch {
@@ -118,7 +119,9 @@ export const BusinessSettingsView: React.FC = () => {
               Multi-Business Hierarchy &amp; Settings
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              ChittorTech (Parent) supervises Mewari Achaar and Visit Chittorgarh with isolated legal details, GSTIN, prefixes, and ledgers.
+              {BILLING_FEATURE_FLAGS.gstEnabled
+                ? 'ChittorTech (Parent) supervises Visit Chittorgarh with isolated legal details, GSTIN, prefixes, and ledgers.'
+                : 'ChittorTech (Parent) supervises Visit Chittorgarh with isolated legal details, prefixes, and ledgers.'}
             </p>
           </div>
           <div className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
@@ -163,7 +166,10 @@ export const BusinessSettingsView: React.FC = () => {
                 </div>
                 <p className="text-[11px] text-slate-600 mt-1 truncate">{biz.legalName}</p>
                 <p className="text-[10px] font-mono text-slate-500 mt-1">
-                  Prefix: {biz.invoicePrefix} • {biz.gstin ? `GSTIN ${biz.gstin}` : 'GSTIN Needed'}
+                  Prefix: {biz.invoicePrefix}
+                  {BILLING_FEATURE_FLAGS.gstEnabled
+                    ? ` • ${biz.gstin ? `GSTIN ${biz.gstin}` : 'GSTIN Needed'}`
+                    : ` • ${biz.state || 'Rajasthan'}`}
                 </p>
                 {pending.length > 0 && (
                   <p className="mt-2 text-[10px] font-bold text-amber-700">
@@ -183,7 +189,7 @@ export const BusinessSettingsView: React.FC = () => {
           <div>
             <p className="font-bold">Official Details Incomplete for {form.tradeName}</p>
             <p className="mt-0.5 text-[11px]">
-              Please verify and fill before issuing official tax invoices: {pendingFields.join(', ')}. (Unverified placeholders are intentionally left empty.)
+              Please verify and fill before issuing official billing documents: {pendingFields.join(', ')}. (Unverified placeholders are intentionally left empty.)
             </p>
           </div>
         </div>
@@ -246,15 +252,17 @@ export const BusinessSettingsView: React.FC = () => {
               className="w-full rounded-xl border border-slate-300 px-3 py-2"
             />
           </div>
-          <div>
-            <label className="block font-bold text-slate-700 mb-1">GSTIN</label>
-            <input
-              type="text"
-              value={form.gstin}
-              onChange={(e) => setForm({ ...form, gstin: e.target.value.toUpperCase() })}
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono uppercase"
-            />
-          </div>
+          {BILLING_FEATURE_FLAGS.gstEnabled && (
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">GSTIN</label>
+              <input
+                type="text"
+                value={form.gstin}
+                onChange={(e) => setForm({ ...form, gstin: e.target.value.toUpperCase() })}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono uppercase"
+              />
+            </div>
+          )}
           <div>
             <label className="block font-bold text-slate-700 mb-1">PAN Number</label>
             <input
@@ -421,33 +429,39 @@ export const BusinessSettingsView: React.FC = () => {
               className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono"
             />
           </div>
-          <div>
-            <label className="block font-bold text-slate-700 mb-1">Default GST %</label>
-            <select
-              value={form.defaultGstRate}
-              onChange={(e) => setForm({ ...form, defaultGstRate: Number(e.target.value) })}
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white font-mono"
-            >
-              {[0, 5, 12, 18, 28].map((r) => (
-                <option key={r} value={r}>
-                  {r}%
-                </option>
-              ))}
-            </select>
-          </div>
+          {BILLING_FEATURE_FLAGS.gstEnabled && (
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">Default GST %</label>
+              <select
+                value={form.defaultGstRate}
+                onChange={(e) => setForm({ ...form, defaultGstRate: Number(e.target.value) })}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white font-mono"
+              >
+                {[0, 5, 12, 18, 28].map((r) => (
+                  <option key={r} value={r}>
+                    {r}%
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <div>
             <label className="block font-bold text-slate-700 mb-1">Default Template</label>
             <select
-              value={form.defaultTemplate}
+              value={
+                form.defaultTemplate === 'mewari' ||
+                (!BILLING_FEATURE_FLAGS.gstEnabled && form.defaultTemplate === 'gst_tax')
+                  ? 'service_classic'
+                  : form.defaultTemplate
+              }
               onChange={(e) =>
                 setForm({ ...form, defaultTemplate: e.target.value as InvoiceTemplateId })
               }
               className="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white"
             >
-              <option value="gst_tax">GST Tax</option>
+              {BILLING_FEATURE_FLAGS.gstEnabled && <option value="gst_tax">GST Tax</option>}
               <option value="service_classic">Service Classic</option>
               <option value="modern">Modern</option>
-              <option value="mewari">Mewari Weight</option>
             </select>
           </div>
         </div>

@@ -1,5 +1,5 @@
-import { cert, getApps, initializeApp, App } from 'firebase-admin/app';
-import { Firestore, getFirestore } from 'firebase-admin/firestore';
+import { cert, getApps, initializeApp, type App } from 'firebase-admin/app';
+import { getFirestore, type Firestore } from 'firebase-admin/firestore';
 
 let cachedApp: App | null = null;
 let cachedDb: Firestore | null = null;

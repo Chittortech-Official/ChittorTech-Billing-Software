@@ -10,12 +10,16 @@ import { exportInvoiceElementToPdf } from '@/lib/billing/exportService';
 import { Download, Printer, X, Loader2 } from 'lucide-react';
 import { useConfirmationModal } from '@/contexts/ConfirmationModalContext';
 
+import { BILLING_FEATURE_FLAGS, isHistoricalTaxableInvoice } from '@/lib/billing/featureFlags';
+
 interface InvoicePreviewModalProps {
   invoice: BillingInvoice | null;
   onClose: () => void;
 }
 
 export const InvoiceSheetRenderer: React.FC<{ invoice: BillingInvoice }> = ({ invoice }) => {
+  const showGstSheet = BILLING_FEATURE_FLAGS.gstEnabled || isHistoricalTaxableInvoice(invoice);
+
   switch (invoice.templateId) {
     case 'service_classic':
       return <ServiceClassicInvoiceTemplate invoice={invoice} />;
@@ -24,8 +28,17 @@ export const InvoiceSheetRenderer: React.FC<{ invoice: BillingInvoice }> = ({ in
     case 'mewari':
       return <MewariInvoiceTemplate invoice={invoice} />;
     case 'gst_tax':
+      return showGstSheet ? (
+        <GstTaxInvoiceTemplate invoice={invoice} />
+      ) : (
+        <ServiceClassicInvoiceTemplate invoice={invoice} />
+      );
     default:
-      return <GstTaxInvoiceTemplate invoice={invoice} />;
+      return showGstSheet ? (
+        <GstTaxInvoiceTemplate invoice={invoice} />
+      ) : (
+        <ServiceClassicInvoiceTemplate invoice={invoice} />
+      );
   }
 };
 

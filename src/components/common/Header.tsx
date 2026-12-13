@@ -18,6 +18,9 @@ import {
 import { useAuth } from '@/contexts/AuthContext';
 import { useBusiness } from '@/contexts/BusinessContext';
 import { BusinessId } from '@/types';
+import { BILLING_FEATURE_FLAGS } from '@/lib/billing/featureFlags';
+import { isTabAllowedForBusiness } from '@/lib/billing/navigation';
+import { useVisitConnectionStatus } from '@/lib/visit-chittorgarh/useVisitConnectionStatus';
 
 interface HeaderProps {
   onOpenSettings: () => void;
@@ -72,7 +75,47 @@ export const Header: React.FC<HeaderProps> = ({ onOpenSettings, onLogout }) => {
     setTimeout(() => setCopiedEmail(false), 1800);
   };
 
+  const isVisitChittorgarh = activeBusiness.id === 'visit_chittorgarh';
+  const visitStatus = useVisitConnectionStatus(activeBusiness.id, Boolean(user));
   const isCollectionReady = collectionStatus?.collectionReady;
+
+  const legacyTone: 'emerald' | 'amber' | 'slate' = !collectionStatus
+    ? 'slate'
+    : isCollectionReady
+    ? 'emerald'
+    : 'amber';
+  const legacyLabel = !collectionStatus
+    ? 'Connecting...'
+    : isCollectionReady
+    ? 'Database Connected'
+    : 'Database Disconnected';
+
+  const activeTone = isVisitChittorgarh ? visitStatus.headerTone : legacyTone;
+  const badgeStyles = {
+    wrapper:
+      activeTone === 'emerald'
+        ? 'border-[#DCFCE7] bg-[#DCFCE7]'
+        : activeTone === 'amber'
+        ? 'border-[#FEE2E2] bg-[#FEF2F2]'
+        : 'border-[#E2E8F0] bg-[#F8FAFC]',
+    dot:
+      activeTone === 'emerald'
+        ? 'bg-[#15803D]'
+        : activeTone === 'amber'
+        ? 'bg-[#DC2626]'
+        : 'bg-[#64748B]',
+    text:
+      activeTone === 'emerald'
+        ? 'text-[#15803D]'
+        : activeTone === 'amber'
+        ? 'text-[#B91C1C]'
+        : 'text-[#475569]',
+    label: isVisitChittorgarh ? visitStatus.headerBadgeLabel : legacyLabel,
+    title: isVisitChittorgarh
+      ? visitStatus.headerTooltip
+      : collectionStatus?.message || 'Verifying database connection status',
+    pulse: isVisitChittorgarh ? visitStatus.pulse : Boolean(isCollectionReady),
+  };
 
   return (
     <header className="sticky top-0 z-40 w-full border-b border-[#E2E8F0] bg-[#FFFFFF]">
@@ -100,7 +143,9 @@ export const Header: React.FC<HeaderProps> = ({ onOpenSettings, onLogout }) => {
                 </span>
               </div>
               <p className="text-[11px] font-medium text-[#64748B] truncate max-w-[190px] sm:max-w-[260px]">
-                Multi-Business GST &amp; Enterprise Invoicing
+                {BILLING_FEATURE_FLAGS.gstEnabled
+                  ? 'Multi-Business GST & Enterprise Invoicing'
+                  : 'Multi-Business Enterprise Billing & Invoicing'}
               </p>
             </div>
           </div>
@@ -170,7 +215,14 @@ export const Header: React.FC<HeaderProps> = ({ onOpenSettings, onLogout }) => {
                             )}
                           </div>
                           <p className="text-[10px] text-[#64748B] truncate mt-0.5">
-                            {biz.gstin ? `GSTIN: ${biz.gstin}` : 'GSTIN / Tax Setup Pending'} • Prefix:{' '}
+                            {BILLING_FEATURE_FLAGS.gstEnabled
+                              ? biz.gstin
+                                ? `GSTIN: ${biz.gstin}`
+                                : 'GSTIN / Tax Setup Pending'
+                              : biz.isParent
+                              ? 'Parent Group Entity'
+                              : 'Subsidiary Entity'}{' '}
+                            • Prefix:{' '}
                             <span className="font-mono font-bold">{biz.invoicePrefix}</span>
                           </p>
                         </div>
@@ -186,27 +238,17 @@ export const Header: React.FC<HeaderProps> = ({ onOpenSettings, onLogout }) => {
 
         {/* Right Actions & Profile Flyout (Replicating LMS Header exactly) */}
         <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
-          {/* Firebase Collection Live Status Pill */}
+          {/* Environment-Aware Database / Repository Status Pill */}
           <div
-            className={`hidden sm:flex items-center gap-2 rounded-full border px-3 py-1 text-xs ${
-              isCollectionReady
-                ? 'border-[#DCFCE7] bg-[#DCFCE7]'
-                : 'border-[#FDE68A] bg-[#FEF3C7]'
-            }`}
-            title={collectionStatus?.message || 'Checking Firestore billing_details status'}
+            className={`hidden sm:flex items-center gap-2 rounded-full border px-3 py-1 text-xs ${badgeStyles.wrapper}`}
+            title={badgeStyles.title}
           >
             <div
-              className={`h-2 w-2 rounded-full ${
-                isCollectionReady ? 'bg-[#15803D] animate-pulse' : 'bg-[#B45309]'
+              className={`h-2 w-2 rounded-full ${badgeStyles.dot} ${
+                badgeStyles.pulse ? 'animate-pulse' : ''
               }`}
             />
-            <span
-              className={`font-semibold ${
-                isCollectionReady ? 'text-[#15803D]' : 'text-[#B45309]'
-              }`}
-            >
-              {isCollectionReady ? 'billing_details Live' : 'Collection Setup Needed'}
-            </span>
+            <span className={`font-semibold ${badgeStyles.text}`}>{badgeStyles.label}</span>
           </div>
 
           {/* Profile Trigger */}
@@ -286,32 +328,40 @@ export const Header: React.FC<HeaderProps> = ({ onOpenSettings, onLogout }) => {
                   </div>
                   <div className="flex items-center justify-between py-1 px-2 rounded-lg bg-slate-50/70">
                     <span className="text-slate-500 flex items-center gap-1.5">
-                      {isCollectionReady ? (
+                      {activeTone === 'emerald' ? (
                         <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
                       ) : (
                         <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
                       )}
-                      Firebase Collection
+                      Database Status
                     </span>
-                    <span className="font-mono font-semibold text-slate-800 text-right truncate max-w-[165px]">
-                      chittor-tech / billing_details
+                    <span className="font-semibold text-slate-800 text-right truncate max-w-[165px]">
+                      {isVisitChittorgarh
+                        ? visitStatus.flyoutValue
+                        : !collectionStatus
+                        ? 'Connecting...'
+                        : isCollectionReady
+                        ? 'Connected'
+                        : 'Disconnected'}
                     </span>
                   </div>
                 </div>
 
                 {/* Action Buttons */}
                 <div className="pt-3.5 flex flex-col gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setProfileOpen(false);
-                      onOpenSettings();
-                    }}
-                    className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-100 hover:border-slate-300 transition-colors"
-                  >
-                    <Settings className="w-3.5 h-3.5 text-slate-600" />
-                    Multi-Business Setup &amp; Settings
-                  </button>
+                  {isTabAllowedForBusiness(activeBusiness.id, 'business_settings') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProfileOpen(false);
+                        onOpenSettings();
+                      }}
+                      className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-100 hover:border-slate-300 transition-colors"
+                    >
+                      <Settings className="w-3.5 h-3.5 text-slate-600" />
+                      Multi-Business Setup &amp; Settings
+                    </button>
+                  )}
 
                   <div className="flex items-center justify-between gap-2">
                     <a

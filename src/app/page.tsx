@@ -1,15 +1,19 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, Suspense } from 'react';
+import React, { useState, useEffect, useCallback, useRef, Suspense } from 'react';
 import Image from 'next/image';
 import { useSearchParams } from 'next/navigation';
 import { RefreshCw } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
+import { getStoredActiveBusinessId, useBusiness } from '@/contexts/BusinessContext';
 import { AuthLayout } from '@/components/auth/AuthLayout';
 import { Header } from '@/components/common/Header';
 import { DesktopOnlyGuard } from '@/components/common/DesktopOnlyGuard';
 import { BillingDashboard } from '@/components/billing/BillingDashboard';
-import { DashboardTab } from '@/types';
+import { BILLING_FEATURE_FLAGS } from '@/lib/billing/featureFlags';
+import { resolveTabForBusiness } from '@/lib/billing/navigation';
+import { useVisitConnectionStatus } from '@/lib/visit-chittorgarh/useVisitConnectionStatus';
+import { BusinessId, DashboardTab } from '@/types';
 
 const TAB_PARAM_MAP: Record<string, DashboardTab> = {
   dashboard: 'dashboard',
@@ -18,12 +22,8 @@ const TAB_PARAM_MAP: Record<string, DashboardTab> = {
   invoices: 'invoices',
   quotations: 'quotations',
   customers: 'customers',
-  products: 'products',
-  payments: 'payments',
-  reports: 'reports',
-  terms: 'terms',
-  business_settings: 'business_settings',
-  settings: 'business_settings',
+  partnership: 'partnership',
+  'sawariya-ji-partnership': 'partnership',
 };
 
 const TAB_TO_PARAM_MAP: Record<DashboardTab, string> = {
@@ -32,11 +32,12 @@ const TAB_TO_PARAM_MAP: Record<DashboardTab, string> = {
   invoices: 'invoices',
   quotations: 'quotations',
   customers: 'customers',
-  products: 'products',
-  payments: 'payments',
-  reports: 'reports',
-  terms: 'terms',
-  business_settings: 'settings',
+  partnership: 'partnership',
+  products: 'dashboard',
+  payments: 'dashboard',
+  reports: 'dashboard',
+  terms: 'dashboard',
+  business_settings: 'dashboard',
 };
 
 const STORAGE_TAB_KEY = 'chittortech_billing_active_tab';
@@ -45,8 +46,11 @@ const STORAGE_SCROLL_PREFIX = 'chittortech_billing_scroll_';
 function HomePageContent() {
   const searchParams = useSearchParams();
   const { user, loading, logout } = useAuth();
+  const { activeBusinessId, collectionStatus } = useBusiness();
+  const visitStatus = useVisitConnectionStatus(activeBusinessId, Boolean(user));
   const [justAuthenticated, setJustAuthenticated] = useState(false);
   const [mounted, setMounted] = useState(false);
+  const prevBusinessIdRef = useRef<BusinessId | null>(null);
 
   useEffect(() => {
     if (!loading && !user && justAuthenticated) {
@@ -77,40 +81,84 @@ function HomePageContent() {
 
   useEffect(() => {
     setMounted(true);
-    const initial = getInitialTab();
+    const storedBiz = getStoredActiveBusinessId();
+    prevBusinessIdRef.current = storedBiz;
+    const initial = resolveTabForBusiness(storedBiz, getInitialTab());
     setActiveTab(initial);
     try {
       sessionStorage.setItem(STORAGE_TAB_KEY, TAB_TO_PARAM_MAP[initial]);
       const currentParam = new URLSearchParams(window.location.search).get('tab');
       const expectedParam = TAB_TO_PARAM_MAP[initial];
-      if (currentParam !== expectedParam && expectedParam !== 'dashboard') {
+      if (expectedParam === 'dashboard' && currentParam) {
+        window.history.replaceState({ tab: 'dashboard' }, '', window.location.pathname);
+      } else if (currentParam !== expectedParam && expectedParam !== 'dashboard') {
         window.history.replaceState({ tab: expectedParam }, '', `${window.location.pathname}?tab=${expectedParam}`);
       }
     } catch {}
-    const savedY = sessionStorage.getItem(`${STORAGE_SCROLL_PREFIX}${initial}`);
+    const savedY =
+      initial === 'new_invoice'
+        ? null
+        : sessionStorage.getItem(`${STORAGE_SCROLL_PREFIX}${initial}`);
     if (savedY) {
       setTimeout(() => {
         window.scrollTo({ top: Number(savedY), behavior: 'instant' });
       }, 150);
+    } else if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'instant' });
     }
   }, [getInitialTab]);
+
+  // Redirect to appropriate Dashboard when switching businesses or if URL tab becomes invalid
+  useEffect(() => {
+    if (!mounted) return;
+    if (prevBusinessIdRef.current !== activeBusinessId) {
+      prevBusinessIdRef.current = activeBusinessId;
+      setActiveTab('dashboard');
+      try {
+        sessionStorage.setItem(STORAGE_TAB_KEY, 'dashboard');
+        if (typeof window !== 'undefined' && window.location.search) {
+          window.history.replaceState({ tab: 'dashboard' }, '', window.location.pathname);
+        }
+      } catch {}
+      return;
+    }
+
+    const validTab = resolveTabForBusiness(activeBusinessId, activeTab);
+    if (validTab !== activeTab) {
+      setActiveTab(validTab);
+      try {
+        sessionStorage.setItem(STORAGE_TAB_KEY, TAB_TO_PARAM_MAP[validTab]);
+        if (typeof window !== 'undefined') {
+          const url =
+            validTab === 'dashboard'
+              ? window.location.pathname
+              : `${window.location.pathname}?tab=${TAB_TO_PARAM_MAP[validTab]}`;
+          window.history.replaceState({ tab: TAB_TO_PARAM_MAP[validTab] }, '', url);
+        }
+      } catch {}
+    }
+  }, [mounted, activeBusinessId, activeTab]);
 
   useEffect(() => {
     const handlePopState = () => {
       const params = new URLSearchParams(window.location.search);
       const tabParam = params.get('tab');
-      const resolvedTab: DashboardTab =
+      const candidate: DashboardTab =
         tabParam && TAB_PARAM_MAP[tabParam.toLowerCase()]
           ? TAB_PARAM_MAP[tabParam.toLowerCase()]
           : 'dashboard';
+      const resolvedTab = resolveTabForBusiness(activeBusinessId, candidate);
       setActiveTab(resolvedTab);
       try {
         sessionStorage.setItem(STORAGE_TAB_KEY, TAB_TO_PARAM_MAP[resolvedTab]);
+        if (resolvedTab !== candidate) {
+          window.history.replaceState({ tab: 'dashboard' }, '', window.location.pathname);
+        }
       } catch {}
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, []);
+  }, [activeBusinessId]);
 
   useEffect(() => {
     if (!mounted) return;
@@ -131,7 +179,8 @@ function HomePageContent() {
   }, [mounted, activeTab]);
 
   const handleTabChange = useCallback(
-    (newTab: DashboardTab) => {
+    (requestedTab: DashboardTab) => {
+      const newTab = resolveTabForBusiness(activeBusinessId, requestedTab);
       try {
         sessionStorage.setItem(`${STORAGE_SCROLL_PREFIX}${activeTab}`, String(window.scrollY));
       } catch {}
@@ -148,13 +197,16 @@ function HomePageContent() {
         window.history.pushState({ tab: tabParam }, '', url);
       }
       try {
-        const savedY = sessionStorage.getItem(`${STORAGE_SCROLL_PREFIX}${newTab}`);
+        const savedY =
+          newTab === 'new_invoice'
+            ? null
+            : sessionStorage.getItem(`${STORAGE_SCROLL_PREFIX}${newTab}`);
         setTimeout(() => {
           window.scrollTo({ top: savedY ? Number(savedY) : 0, behavior: 'instant' });
         }, 80);
       } catch {}
     },
-    [activeTab]
+    [activeBusinessId, activeTab]
   );
 
   // 1. LMS-matched Enterprise Loading Screen
@@ -189,7 +241,9 @@ function HomePageContent() {
                 </span>
               </h3>
               <p className="text-xs text-[#64748B] mt-1 font-medium">
-                Multi-Business GST &amp; Enterprise Invoicing Suite
+                {BILLING_FEATURE_FLAGS.gstEnabled
+                  ? 'Multi-Business GST & Enterprise Invoicing Suite'
+                  : 'Multi-Business Enterprise Billing & Invoicing'}
               </p>
             </div>
           </div>
@@ -213,15 +267,15 @@ function HomePageContent() {
               </span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="font-medium text-[#334155]">Firebase Backend</span>
+              <span className="font-medium text-[#334155]">Database Connection</span>
               <span className="inline-flex items-center gap-1.5 text-[#0F9D92] font-semibold">
                 <span className="h-1.5 w-1.5 rounded-full bg-[#0F9D92]" />
-                chittor-tech
+                Connecting...
               </span>
             </div>
             <div className="flex items-center justify-between">
               <span className="font-medium text-[#334155]">Business Group</span>
-              <span className="font-mono font-semibold text-[#334155]">ChittorTech • Mewari Achaar • Visit Chittorgarh</span>
+              <span className="font-mono font-semibold text-[#334155]">ChittorTech • Visit Chittorgarh</span>
             </div>
           </div>
         </div>
@@ -263,11 +317,39 @@ function HomePageContent() {
             <p className="text-[#64748B]">
               © {new Date().getFullYear()} ChittorTech Billing Software • Chittorgarh, Rajasthan.
             </p>
-            <div className="flex items-center gap-4 text-[#64748B] text-[11px]">
-              <span>Firebase Project: chittor-tech</span>
-              <span>•</span>
-              <span>Collection: billing_details</span>
-              <span>•</span>
+            <div className="flex items-center gap-3 text-[#64748B] text-[11px]">
+              {(() => {
+                const isVisit = activeBusinessId === 'visit_chittorgarh';
+                const isReady = isVisit
+                  ? visitStatus.connected
+                  : Boolean(collectionStatus?.collectionReady);
+                const isPending = isVisit
+                  ? visitStatus.mode === 'checking'
+                  : !collectionStatus;
+                const label = isVisit
+                  ? visitStatus.footerLabel
+                  : !collectionStatus
+                  ? 'Connecting...'
+                  : isReady
+                  ? 'Database Connected'
+                  : 'Database Disconnected';
+
+                return (
+                  <span className="inline-flex items-center gap-1.5 font-medium text-[#334155]">
+                    <span
+                      className={`h-2 w-2 rounded-full ${
+                        isReady
+                          ? 'bg-[#15803D]'
+                          : isPending
+                          ? 'bg-[#64748B]'
+                          : 'bg-[#DC2626]'
+                      }`}
+                    />
+                    {label}
+                  </span>
+                );
+              })()}
+              <span className="text-slate-300">|</span>
               <button
                 type="button"
                 onClick={async () => {

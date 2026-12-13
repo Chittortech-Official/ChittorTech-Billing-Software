@@ -10,6 +10,7 @@ import {
   exportReportToSummaryPdf,
 } from '@/lib/billing/exportService';
 import { formatINR } from '@/lib/billing/gstEngine';
+import { BILLING_FEATURE_FLAGS } from '@/lib/billing/featureFlags';
 import { useConfirmationModal } from '@/contexts/ConfirmationModalContext';
 
 type PeriodType = 'current_month' | 'previous_month' | 'financial_year' | 'all_time' | 'custom_range';
@@ -19,7 +20,9 @@ export const ReportsView: React.FC = () => {
   const { activeBusiness, businesses, businessMap, invoices } = useBusiness();
   const { showSuccess } = useConfirmationModal();
 
-  const [reportMode, setReportMode] = useState<ReportViewMode>('gst_summary');
+  const [reportMode, setReportMode] = useState<ReportViewMode>(
+    BILLING_FEATURE_FLAGS.gstEnabled ? 'gst_summary' : 'sales_register'
+  );
   const [periodType, setPeriodType] = useState<PeriodType>('all_time');
   const [entityScope, setEntityScope] = useState<'active' | 'all'>('all');
   const [startDate, setStartDate] = useState('');
@@ -98,15 +101,16 @@ export const ReportsView: React.FC = () => {
     const base = `ChittorTech_${reportMode}_${stamp}`;
 
     if (format === 'csv') {
-      exportReportToCsv(rows, `${base}.csv`);
+      exportReportToCsv(rows, `${base}.csv`, BILLING_FEATURE_FLAGS.gstEnabled);
     } else if (format === 'excel') {
-      exportReportToExcel(rows, reportMode.toUpperCase(), `${base}.xlsx`);
+      exportReportToExcel(rows, reportMode.toUpperCase(), `${base}.xlsx`, BILLING_FEATURE_FLAGS.gstEnabled);
     } else {
       exportReportToSummaryPdf(
         rows,
         `ChittorTech Billing Report — ${reportMode.replace(/_/g, ' ').toUpperCase()}`,
         `Period: ${periodType.replace(/_/g, ' ')} • Documents: ${rows.length}`,
-        `${base}.pdf`
+        `${base}.pdf`,
+        BILLING_FEATURE_FLAGS.gstEnabled
       );
     }
 
@@ -125,11 +129,15 @@ export const ReportsView: React.FC = () => {
           <div className="flex items-center gap-2">
             <BarChart3 className="w-5 h-5 text-[#2563EB]" />
             <h2 className="text-lg font-bold text-[#0F172A]">
-              GST Reports, Registers &amp; Exports
+              {BILLING_FEATURE_FLAGS.gstEnabled
+                ? 'GST Reports, Registers & Exports'
+                : 'Billing Reports, Registers & Exports'}
             </h2>
           </div>
           <p className="text-xs text-[#64748B] mt-0.5">
-            GSTR-1 tax breakdowns (CGST/SGST/IGST), entity-wise billing revenue, and receivables aging.
+            {BILLING_FEATURE_FLAGS.gstEnabled
+              ? 'GSTR-1 tax breakdowns (CGST/SGST/IGST), entity-wise billing revenue, and receivables aging.'
+              : 'Billing registers, entity-wise revenue summaries, and receivables aging.'}
           </p>
         </div>
 
@@ -162,7 +170,9 @@ export const ReportsView: React.FC = () => {
       <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4 text-xs">
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
           {[
-            { id: 'gst_summary', label: 'GST Tax (GSTR-1)' },
+            ...(BILLING_FEATURE_FLAGS.gstEnabled
+              ? [{ id: 'gst_summary', label: 'GST Tax (GSTR-1)' }]
+              : []),
             { id: 'sales_register', label: 'Sales Register' },
             { id: 'business_wise', label: 'Entity Breakdown' },
             { id: 'outstanding', label: 'Outstanding Dues' },
@@ -235,23 +245,34 @@ export const ReportsView: React.FC = () => {
         </div>
       </div>
 
-      {/* GST & Revenue KPI Cards */}
+      {/* Revenue KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white rounded-2xl border border-[#E2E8F0] p-4 shadow-2xs">
-          <p className="text-[11px] font-bold uppercase text-slate-500">Taxable Value</p>
+          <p className="text-[11px] font-bold uppercase text-slate-500">
+            {BILLING_FEATURE_FLAGS.gstEnabled ? 'Taxable Value' : 'Net Billed Subtotal'}
+          </p>
           <p className="text-xl font-extrabold font-mono text-slate-900 mt-1">
             {formatINR(summary.taxable)}
           </p>
         </div>
-        <div className="bg-white rounded-2xl border border-[#E2E8F0] p-4 shadow-2xs">
-          <p className="text-[11px] font-bold uppercase text-slate-500">Total Output GST</p>
-          <p className="text-xl font-extrabold font-mono text-indigo-700 mt-1">
-            {formatINR(summary.totalGst)}
-          </p>
-          <p className="text-[10px] text-slate-500 mt-0.5 font-mono">
-            CGST {formatINR(summary.cgst)} • SGST {formatINR(summary.sgst)} • IGST {formatINR(summary.igst)}
-          </p>
-        </div>
+        {BILLING_FEATURE_FLAGS.gstEnabled ? (
+          <div className="bg-white rounded-2xl border border-[#E2E8F0] p-4 shadow-2xs">
+            <p className="text-[11px] font-bold uppercase text-slate-500">Total Output GST</p>
+            <p className="text-xl font-extrabold font-mono text-indigo-700 mt-1">
+              {formatINR(summary.totalGst)}
+            </p>
+            <p className="text-[10px] text-slate-500 mt-0.5 font-mono">
+              CGST {formatINR(summary.cgst)} • SGST {formatINR(summary.sgst)} • IGST {formatINR(summary.igst)}
+            </p>
+          </div>
+        ) : (
+          <div className="bg-white rounded-2xl border border-[#E2E8F0] p-4 shadow-2xs">
+            <p className="text-[11px] font-bold uppercase text-slate-500">Amount Collected</p>
+            <p className="text-xl font-extrabold font-mono text-emerald-700 mt-1">
+              {formatINR(summary.paid)}
+            </p>
+          </div>
+        )}
         <div className="bg-white rounded-2xl border border-[#E2E8F0] p-4 shadow-2xs">
           <p className="text-[11px] font-bold uppercase text-slate-500">Gross Billed</p>
           <p className="text-xl font-extrabold font-mono text-[#2563EB] mt-1">
@@ -280,14 +301,18 @@ export const ReportsView: React.FC = () => {
               </span>
             </div>
             <div className="space-y-1 pt-2 border-t border-slate-100">
-              <div className="flex justify-between">
-                <span className="text-slate-500">Taxable Sales</span>
-                <span className="font-mono font-semibold">{formatINR(row.taxable)}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">GST Collected</span>
-                <span className="font-mono font-semibold">{formatINR(row.gst)}</span>
-              </div>
+              {BILLING_FEATURE_FLAGS.gstEnabled && (
+                <>
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Taxable Sales</span>
+                    <span className="font-mono font-semibold">{formatINR(row.taxable)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">GST Collected</span>
+                    <span className="font-mono font-semibold">{formatINR(row.gst)}</span>
+                  </div>
+                </>
+              )}
               <div className="flex justify-between font-bold text-slate-900">
                 <span>Total Billed</span>
                 <span className="font-mono">{formatINR(row.grand)}</span>

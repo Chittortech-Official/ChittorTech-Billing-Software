@@ -5,6 +5,7 @@ import { Wallet, Plus, Trash2, CheckCircle2, Loader2, X } from 'lucide-react';
 import { useBusiness } from '@/contexts/BusinessContext';
 import { useConfirmationModal } from '@/contexts/ConfirmationModalContext';
 import { ConfirmActionModal } from '@/components/common/ConfirmActionModal';
+import { NumericInput } from '@/components/common/NumericInput';
 import { formatDateDDMMYYYY, formatINR } from '@/lib/billing/gstEngine';
 import { BillingPayment, PaymentMethod } from '@/types';
 
@@ -23,7 +24,7 @@ export const PaymentsView: React.FC = () => {
 
   const [modalOpen, setModalOpen] = useState(false);
   const [invoiceId, setInvoiceId] = useState('');
-  const [amount, setAmount] = useState<number>(0);
+  const [amount, setAmount] = useState<number | null>(null);
   const [method, setMethod] = useState<PaymentMethod>('UPI / PhonePe / GPay');
   const [referenceNo, setReferenceNo] = useState('');
   const [paymentDate, setPaymentDate] = useState(new Date().toISOString().split('T')[0]);
@@ -65,7 +66,8 @@ export const PaymentsView: React.FC = () => {
 
   const handleRecordPayment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!invoiceId || amount <= 0) return;
+    if (!invoiceId || amount === null || amount <= 0) return;
+    const validAmount = amount;
     setSaving(true);
     try {
       const res = await fetch('/api/billing/payments', {
@@ -90,7 +92,7 @@ export const PaymentsView: React.FC = () => {
       await refreshAllData(activeBusiness.id);
       showSuccess({
         title: 'Payment Recorded',
-        message: `${formatINR(amount, activeBusiness.defaultCurrency)} posted against ${data.invoice.invoiceNumber}. New status: ${data.invoice.status}.`,
+        message: `${formatINR(validAmount, activeBusiness.defaultCurrency)} posted against ${data.invoice.invoiceNumber}. New status: ${data.invoice.status}.`,
         duration: 2600,
       });
     } catch {
@@ -299,13 +301,11 @@ export const PaymentsView: React.FC = () => {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Amount Received</label>
-                  <input
-                    type="number"
-                    min={0.01}
-                    step="0.01"
-                    required
+                  <NumericInput
+                    mode="decimal"
                     value={amount}
-                    onChange={(e) => setAmount(Number(e.target.value))}
+                    onChangeValue={setAmount}
+                    placeholder="0.00"
                     className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono font-bold"
                   />
                 </div>

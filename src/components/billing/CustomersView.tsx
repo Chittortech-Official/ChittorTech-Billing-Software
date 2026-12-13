@@ -18,6 +18,7 @@ import { useBusiness } from '@/contexts/BusinessContext';
 import { useConfirmationModal } from '@/contexts/ConfirmationModalContext';
 import { ConfirmActionModal } from '@/components/common/ConfirmActionModal';
 import { INDIAN_STATES } from '@/lib/billing/businesses';
+import { BILLING_FEATURE_FLAGS } from '@/lib/billing/featureFlags';
 import { BillingCustomer } from '@/types';
 
 const EMPTY_FORM = {
@@ -166,7 +167,9 @@ export const CustomersView: React.FC = () => {
             </h2>
           </div>
           <p className="text-xs text-[#64748B] mt-0.5">
-            Entity-isolated GSTIN, Place of Supply, and billing contact records ({customers.length} total).
+            {BILLING_FEATURE_FLAGS.gstEnabled
+              ? `Entity-isolated GSTIN, Place of Supply, and billing contact records (${customers.length} total).`
+              : `Entity-isolated billing contacts, state details, and client records (${customers.length} total).`}
           </p>
         </div>
 
@@ -188,7 +191,11 @@ export const CustomersView: React.FC = () => {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by client name, company, GSTIN, phone, or email..."
+            placeholder={
+              BILLING_FEATURE_FLAGS.gstEnabled
+                ? 'Search by client name, company, GSTIN, phone, or email...'
+                : 'Search by client name, company, phone, or email...'
+            }
             className="w-full rounded-xl border border-slate-200 pl-9 pr-3 py-2 text-xs text-slate-800 focus:border-[#2563EB] focus:ring-2 focus:ring-blue-500/15 focus:outline-none"
           />
         </div>
@@ -205,7 +212,7 @@ export const CustomersView: React.FC = () => {
             <Users className="w-9 h-9 text-slate-300 mx-auto" />
             <p className="text-sm font-bold text-slate-700">No customers found</p>
             <p className="text-xs text-slate-500 max-w-sm mx-auto">
-              Add B2B or B2C billing clients for {activeBusiness.tradeName} to auto-fill invoices with GSTIN and state codes.
+              Add billing clients for {activeBusiness.tradeName} to auto-fill invoices, quotations, and receipts cleanly.
             </p>
           </div>
         ) : (
@@ -219,9 +226,15 @@ export const CustomersView: React.FC = () => {
                   <th className="py-3.5 px-3 whitespace-nowrap border-r border-slate-700 bg-slate-900 text-slate-100 font-bold">
                     Company
                   </th>
-                  <th className="py-3.5 px-3 whitespace-nowrap border-r border-slate-700 bg-slate-900 text-slate-100 font-bold">
-                    GSTIN / PAN
-                  </th>
+                  {BILLING_FEATURE_FLAGS.gstEnabled ? (
+                    <th className="py-3.5 px-3 whitespace-nowrap border-r border-slate-700 bg-slate-900 text-slate-100 font-bold">
+                      GSTIN / PAN
+                    </th>
+                  ) : (
+                    <th className="py-3.5 px-3 whitespace-nowrap border-r border-slate-700 bg-slate-900 text-slate-100 font-bold">
+                      PAN
+                    </th>
+                  )}
                   <th className="py-3.5 px-3 whitespace-nowrap border-r border-slate-700 bg-slate-900 text-slate-100 font-bold">
                     State / Code
                   </th>
@@ -243,8 +256,14 @@ export const CustomersView: React.FC = () => {
                       {c.companyName || '—'}
                     </td>
                     <td className="py-3 px-3 whitespace-nowrap border-r border-b border-slate-200 font-mono text-xs">
-                      <span className="font-bold text-blue-900">{c.gstin || 'Unregistered'}</span>
-                      {c.pan && <span className="block text-[10px] text-slate-500">PAN: {c.pan}</span>}
+                      {BILLING_FEATURE_FLAGS.gstEnabled ? (
+                        <>
+                          <span className="font-bold text-blue-900">{c.gstin || 'Unregistered'}</span>
+                          {c.pan && <span className="block text-[10px] text-slate-500">PAN: {c.pan}</span>}
+                        </>
+                      ) : (
+                        <span className="text-slate-700">{c.pan || '—'}</span>
+                      )}
                     </td>
                     <td className="py-3 px-3 whitespace-nowrap border-r border-b border-slate-200 text-slate-700">
                       {c.state ? `${c.state} (${c.stateCode || '--'})` : '—'}
@@ -338,16 +357,18 @@ export const CustomersView: React.FC = () => {
                 />
               </div>
 
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">GSTIN</label>
-                <input
-                  type="text"
-                  value={form.gstin}
-                  onChange={(e) => setForm({ ...form, gstin: e.target.value.toUpperCase() })}
-                  placeholder="08XXXXXXXXXX1Z5"
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono uppercase focus:border-[#2563EB] focus:outline-none"
-                />
-              </div>
+              {BILLING_FEATURE_FLAGS.gstEnabled && (
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">GSTIN</label>
+                  <input
+                    type="text"
+                    value={form.gstin}
+                    onChange={(e) => setForm({ ...form, gstin: e.target.value.toUpperCase() })}
+                    placeholder="08XXXXXXXXXX1Z5"
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono uppercase focus:border-[#2563EB] focus:outline-none"
+                  />
+                </div>
+              )}
 
               <div>
                 <label className="block font-bold text-slate-700 mb-1">PAN Number</label>
@@ -381,7 +402,9 @@ export const CustomersView: React.FC = () => {
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 mb-1">State (Place of Supply)</label>
+                <label className="block font-bold text-slate-700 mb-1">
+                  {BILLING_FEATURE_FLAGS.gstEnabled ? 'State (Place of Supply)' : 'State'}
+                </label>
                 <select
                   value={form.state}
                   onChange={(e) => handleStateChange(e.target.value)}
@@ -396,7 +419,9 @@ export const CustomersView: React.FC = () => {
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 mb-1">GST State Code</label>
+                <label className="block font-bold text-slate-700 mb-1">
+                  {BILLING_FEATURE_FLAGS.gstEnabled ? 'GST State Code' : 'State Code'}
+                </label>
                 <input
                   type="text"
                   value={form.stateCode}

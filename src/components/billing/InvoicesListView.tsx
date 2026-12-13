@@ -11,13 +11,28 @@ import {
   CheckCircle2,
   Ban,
   Plus,
+  Wallet,
+  X,
+  Loader2,
 } from 'lucide-react';
 import { useBusiness } from '@/contexts/BusinessContext';
 import { useConfirmationModal } from '@/contexts/ConfirmationModalContext';
 import { ConfirmActionModal } from '@/components/common/ConfirmActionModal';
+import { NumericInput } from '@/components/common/NumericInput';
 import { InvoicePreviewModal } from './templates/InvoicePreviewModal';
 import { formatDateDDMMYYYY, formatINR } from '@/lib/billing/gstEngine';
-import { BillingDocumentType, BillingInvoice, InvoiceStatus } from '@/types';
+import { BUSINESS_ORDER } from '@/lib/billing/businesses';
+import { BILLING_FEATURE_FLAGS } from '@/lib/billing/featureFlags';
+import { BillingDocumentType, BillingInvoice, InvoiceStatus, PaymentMethod } from '@/types';
+
+const PAYMENT_METHODS: PaymentMethod[] = [
+  'Bank Transfer',
+  'UPI / PhonePe / GPay',
+  'Cash',
+  'Cheque',
+  'Credit Card',
+  'Other',
+];
 
 interface InvoicesListViewProps {
   mode: 'invoices' | 'quotations';
@@ -41,7 +56,7 @@ export const InvoicesListView: React.FC<InvoicesListViewProps> = ({
   onDuplicateInvoice,
   onCreateNew,
 }) => {
-  const { activeBusiness, invoices, businessMap, refreshAllData } = useBusiness();
+  const { activeBusiness, invoices, payments, businessMap, refreshAllData } = useBusiness();
   const { showSuccess, showError } = useConfirmationModal();
 
   const [scope, setScope] = useState<'active' | 'all'>('active');
@@ -54,7 +69,89 @@ export const InvoicesListView: React.FC<InvoicesListViewProps> = ({
     targetStatus: InvoiceStatus;
   } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<BillingInvoice | null>(null);
+  const [paymentModalInvoice, setPaymentModalInvoice] = useState<BillingInvoice | null>(null);
+  const [payAmount, setPayAmount] = useState<number | null>(null);
+  const [payMethod, setPayMethod] = useState<PaymentMethod>('UPI / PhonePe / GPay');
+  const [payRef, setPayRef] = useState('');
+  const [payDate, setPayDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [payNotes, setPayNotes] = useState('');
+  const [payBusy, setPayBusy] = useState(false);
   const [busy, setBusy] = useState(false);
+
+  const openPaymentModal = (inv: BillingInvoice) => {
+    setPaymentModalInvoice(inv);
+    setPayAmount(inv.balanceDue > 0 ? inv.balanceDue : 0);
+    setPayMethod(inv.paymentMethod || 'UPI / PhonePe / GPay');
+    setPayRef('');
+    setPayDate(new Date().toISOString().split('T')[0]);
+    setPayNotes('');
+  };
+
+  const handleRecordPayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!paymentModalInvoice || payAmount === null || payAmount <= 0) return;
+    const validPayAmount = payAmount;
+    setPayBusy(true);
+    try {
+      const res = await fetch('/api/billing/payments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          businessId: paymentModalInvoice.businessId,
+          invoiceId: paymentModalInvoice.id,
+          amount: Number(payAmount),
+          method: payMethod,
+          referenceNo: payRef,
+          paymentDate: payDate,
+          notes: payNotes,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showError({ title: 'Payment Failed', message: data.error || 'Could not record payment.' });
+        return;
+      }
+      setPaymentModalInvoice(null);
+      await refreshAllData(activeBusiness.id);
+      showSuccess({
+        title: 'Payment Recorded',
+        message: `${formatINR(validPayAmount, paymentModalInvoice.currencySymbol)} posted against ${data.invoice.invoiceNumber}. Status: ${data.invoice.status}.`,
+        duration: 2400,
+      });
+    } catch {
+      showError({ title: 'Network Error', message: 'Failed to record payment.' });
+    } finally {
+      setPayBusy(false);
+    }
+  };
+
+  const handleReversePayment = async (paymentId: string, businessId: string) => {
+    setPayBusy(true);
+    try {
+      const params = new URLSearchParams({
+        id: paymentId,
+        businessId,
+        reason: 'Reversed from invoice payment drawer',
+      });
+      const res = await fetch(`/api/billing/payments?${params.toString()}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (!res.ok) {
+        showError({ title: 'Reversal Failed', message: data.error || 'Could not reverse payment.' });
+        return;
+      }
+      setPaymentModalInvoice(null);
+      await refreshAllData(activeBusiness.id);
+      showSuccess({
+        title: 'Payment Reversed',
+        message: 'Payment entry removed and document balance recalculated.',
+        duration: 2300,
+      });
+    } catch {
+      showError({ title: 'Network Error', message: 'Failed to reverse payment.' });
+    } finally {
+      setPayBusy(false);
+    }
+  };
 
   const filtered = useMemo(() => {
     const allowedDocTypes: BillingDocumentType[] =
@@ -65,6 +162,7 @@ export const InvoicesListView: React.FC<InvoicesListViewProps> = ({
     const q = search.trim().toLowerCase();
 
     return invoices.filter((inv) => {
+      if (!BUSINESS_ORDER.includes(inv.businessId)) return false;
       if (!allowedDocTypes.includes(inv.documentType)) return false;
       if (scope === 'active' && inv.businessId !== activeBusiness.id) return false;
       if (statusFilter !== 'ALL' && inv.status !== statusFilter) return false;
@@ -156,18 +254,30 @@ export const InvoicesListView: React.FC<InvoicesListViewProps> = ({
           <p className="text-xs text-[#64748B] mt-0.5">
             {scope === 'active'
               ? `Filtered for ${activeBusiness.tradeName}`
-              : 'Group-wide view across ChittorTech, Mewari Achaar & Visit Chittorgarh'}{' '}
+              : 'Group-wide view across ChittorTech & Visit Chittorgarh'}{' '}
             • {filtered.length} document(s)
           </p>
         </div>
 
         <button
           type="button"
-          onClick={() => onCreateNew(mode === 'quotations' ? 'QUOTATION' : 'TAX_INVOICE')}
+          onClick={() =>
+            onCreateNew(
+              mode === 'quotations'
+                ? 'QUOTATION'
+                : BILLING_FEATURE_FLAGS.gstEnabled
+                  ? 'TAX_INVOICE'
+                  : 'SERVICE_INVOICE'
+            )
+          }
           className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#2563EB] hover:bg-blue-700 px-4 py-2.5 text-xs font-bold text-white shadow-sm shrink-0"
         >
           <Plus className="w-4 h-4" />
-          {mode === 'quotations' ? 'New Quotation / Proforma' : 'Create Tax Invoice'}
+          {mode === 'quotations'
+            ? 'New Quotation / Proforma'
+            : BILLING_FEATURE_FLAGS.gstEnabled
+              ? 'Create Tax Invoice'
+              : 'Create Invoice'}
         </button>
       </div>
 
@@ -179,7 +289,11 @@ export const InvoicesListView: React.FC<InvoicesListViewProps> = ({
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search invoice number, client name, or GSTIN..."
+            placeholder={
+              BILLING_FEATURE_FLAGS.gstEnabled
+                ? 'Search invoice number, client name, or GSTIN...'
+                : 'Search document number or client name...'
+            }
             className="w-full rounded-xl border border-slate-200 pl-9 pr-3 py-2 text-xs text-slate-800 focus:border-[#2563EB] focus:outline-none"
           />
         </div>
@@ -231,7 +345,9 @@ export const InvoicesListView: React.FC<InvoicesListViewProps> = ({
             <FileText className="w-9 h-9 text-slate-300 mx-auto" />
             <p className="text-sm font-bold text-slate-700">No matching billing documents</p>
             <p className="text-xs text-slate-500 max-w-sm mx-auto">
-              Create your first GST invoice, quotation, or receipt using the button above.
+              {BILLING_FEATURE_FLAGS.gstEnabled
+                ? 'Create your first GST invoice, quotation, or receipt using the button above.'
+                : 'Create your first invoice, quotation, proforma, or receipt using the button above.'}
             </p>
           </div>
         ) : (
@@ -251,12 +367,16 @@ export const InvoicesListView: React.FC<InvoicesListViewProps> = ({
                   <th className="py-3.5 px-3 whitespace-nowrap border-r border-slate-700 bg-slate-900 text-slate-100 font-bold">
                     Customer
                   </th>
-                  <th className="py-2.5 px-3 text-right whitespace-nowrap border-r border-slate-700 bg-slate-900 text-slate-100 font-bold">
-                    Taxable
-                  </th>
-                  <th className="py-2.5 px-3 text-right whitespace-nowrap border-r border-slate-700 bg-indigo-950 text-indigo-100 font-bold">
-                    GST
-                  </th>
+                  {BILLING_FEATURE_FLAGS.gstEnabled && (
+                    <>
+                      <th className="py-2.5 px-3 text-right whitespace-nowrap border-r border-slate-700 bg-slate-900 text-slate-100 font-bold">
+                        Taxable
+                      </th>
+                      <th className="py-2.5 px-3 text-right whitespace-nowrap border-r border-slate-700 bg-indigo-950 text-indigo-100 font-bold">
+                        GST
+                      </th>
+                    </>
+                  )}
                   <th className="py-2.5 px-3.5 text-right whitespace-nowrap border-r border-slate-700 bg-emerald-950 text-emerald-100 font-bold">
                     Grand Total
                   </th>
@@ -290,16 +410,20 @@ export const InvoicesListView: React.FC<InvoicesListViewProps> = ({
                       </td>
                       <td className="py-3 px-3 border-r border-b border-slate-200 max-w-[200px]">
                         <div className="font-semibold text-slate-800 truncate">{inv.customer.name}</div>
-                        {inv.customer.gstin && (
+                        {BILLING_FEATURE_FLAGS.gstEnabled && inv.customer.gstin && (
                           <div className="text-[10px] font-mono text-slate-500">{inv.customer.gstin}</div>
                         )}
                       </td>
-                      <td className="py-3 px-3 text-right font-mono text-xs whitespace-nowrap border-r border-b border-slate-200">
-                        {formatINR(inv.taxableValue, inv.currencySymbol)}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono text-xs whitespace-nowrap border-r border-b border-slate-200 bg-indigo-50/40">
-                        {formatINR(inv.taxTotal, inv.currencySymbol)}
-                      </td>
+                      {BILLING_FEATURE_FLAGS.gstEnabled && (
+                        <>
+                          <td className="py-3 px-3 text-right font-mono text-xs whitespace-nowrap border-r border-b border-slate-200">
+                            {formatINR(inv.taxableValue, inv.currencySymbol)}
+                          </td>
+                          <td className="py-3 px-3 text-right font-mono text-xs whitespace-nowrap border-r border-b border-slate-200 bg-indigo-50/40">
+                            {formatINR(inv.taxTotal, inv.currencySymbol)}
+                          </td>
+                        </>
+                      )}
                       <td className="py-3 px-3.5 text-right font-mono text-xs font-black whitespace-nowrap border-r border-b border-slate-200 bg-emerald-50 text-emerald-950">
                         {formatINR(inv.grandTotal, inv.currencySymbol)}
                       </td>
@@ -341,6 +465,16 @@ export const InvoicesListView: React.FC<InvoicesListViewProps> = ({
                           >
                             <Copy className="w-3.5 h-3.5" />
                           </button>
+                          {mode === 'invoices' && inv.status !== 'CANCELLED' && (
+                            <button
+                              type="button"
+                              onClick={() => openPaymentModal(inv)}
+                              className="p-1.5 rounded-lg border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100"
+                              title="Record Partial / Full Payment & History"
+                            >
+                              <Wallet className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                           {inv.status !== 'PAID' && inv.status !== 'CANCELLED' && (
                             <button
                               type="button"
@@ -390,6 +524,154 @@ export const InvoicesListView: React.FC<InvoicesListViewProps> = ({
         onClose={() => setPreviewInvoice(null)}
       />
 
+      {/* Payment Recording & Settlement Modal (inside Invoices & Receipts workflow) */}
+      {paymentModalInvoice && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
+          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden my-auto">
+            <div className="px-5 py-4 border-b border-slate-200 bg-[#F8FAFC] flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  Payments • {paymentModalInvoice.invoiceNumber}
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  {paymentModalInvoice.customer.name} • Total{' '}
+                  {formatINR(paymentModalInvoice.grandTotal, paymentModalInvoice.currencySymbol)} • Balance{' '}
+                  <span className="font-bold text-amber-700">
+                    {formatINR(paymentModalInvoice.balanceDue, paymentModalInvoice.currencySymbol)}
+                  </span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPaymentModalInvoice(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 text-xs max-h-[75vh] overflow-y-auto">
+              {paymentModalInvoice.balanceDue > 0 && (
+                <form onSubmit={handleRecordPayment} className="space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">
+                        Payment Amount ({paymentModalInvoice.currencySymbol}) *
+                      </label>
+                      <NumericInput
+                        mode="decimal"
+                        value={payAmount}
+                        onChangeValue={setPayAmount}
+                        placeholder="0.00"
+                        className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono font-bold text-slate-900"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">Payment Date *</label>
+                      <input
+                        type="date"
+                        required
+                        value={payDate}
+                        onChange={(e) => setPayDate(e.target.value)}
+                        className="w-full rounded-xl border border-slate-300 px-3 py-2"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">Payment Mode</label>
+                      <select
+                        value={payMethod}
+                        onChange={(e) => setPayMethod(e.target.value as PaymentMethod)}
+                        className="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white"
+                      >
+                        {PAYMENT_METHODS.map((m) => (
+                          <option key={m} value={m}>
+                            {m}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">UTR / Reference No.</label>
+                      <input
+                        type="text"
+                        value={payRef}
+                        onChange={(e) => setPayRef(e.target.value)}
+                        placeholder="Transaction / Cheque ref"
+                        className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Notes</label>
+                    <input
+                      type="text"
+                      value={payNotes}
+                      onChange={(e) => setPayNotes(e.target.value)}
+                      placeholder="Optional settlement remark"
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2"
+                    />
+                  </div>
+                  <div className="flex justify-end pt-1">
+                    <button
+                      type="submit"
+                      disabled={payBusy || payAmount === null || payAmount <= 0}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#2563EB] hover:bg-blue-700 px-4 py-2 font-bold text-white shadow-sm disabled:opacity-50"
+                    >
+                      {payBusy ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                      )}
+                      Post Payment
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {/* Linked Payment History for this Document */}
+              {(() => {
+                const linkedPayments = payments.filter((p) => p.invoiceId === paymentModalInvoice.id);
+                if (linkedPayments.length === 0) return null;
+                return (
+                  <div className="pt-3 border-t border-slate-200 space-y-2">
+                    <p className="font-bold text-slate-700">Recorded Settlements ({linkedPayments.length})</p>
+                    <div className="space-y-1.5">
+                      {linkedPayments.map((p) => (
+                        <div
+                          key={p.id}
+                          className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3 py-2"
+                        >
+                          <div>
+                            <p className="font-mono font-bold text-emerald-800">
+                              {formatINR(p.amount, paymentModalInvoice.currencySymbol)} • {p.method}
+                            </p>
+                            <p className="text-[10px] text-slate-500">
+                              {formatDateDDMMYYYY(p.paymentDate)}
+                              {p.referenceNo ? ` • Ref: ${p.referenceNo}` : ''}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={payBusy}
+                            onClick={() => handleReversePayment(p.id, paymentModalInvoice.businessId)}
+                            className="p-1.5 rounded-lg border border-rose-200 bg-white text-rose-600 hover:bg-rose-50 disabled:opacity-50"
+                            title="Reverse Payment"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* LMS-style Status Transition Confirmation Modal */}
       <ConfirmActionModal
         isOpen={Boolean(statusAction)}
@@ -402,7 +684,9 @@ export const InvoicesListView: React.FC<InvoicesListViewProps> = ({
         subtitle="Audit-Logged Status Change"
         description={
           statusAction?.targetStatus === 'CANCELLED'
-            ? 'Cancelling retains the invoice number for GST compliance sequencing while zeroing balance due.'
+            ? BILLING_FEATURE_FLAGS.gstEnabled
+              ? 'Cancelling retains the invoice number for GST compliance sequencing while zeroing balance due.'
+              : 'Cancelling retains the sequential document number for audit tracking while zeroing balance due.'
             : 'Updating status will reconcile paid and balance totals in billing_details.'
         }
         targetLabel={statusAction?.invoice.invoiceNumber}
@@ -429,7 +713,11 @@ export const InvoicesListView: React.FC<InvoicesListViewProps> = ({
         variant="danger"
         title="Permanently Delete Document"
         subtitle="Irreversible Record Removal"
-        description="For GST compliance, consider cancelling finalized invoices instead of deleting them. Deleting permanently removes this document from billing_details."
+        description={
+          BILLING_FEATURE_FLAGS.gstEnabled
+            ? 'For GST compliance, consider cancelling finalized invoices instead of deleting them. Deleting permanently removes this document from billing_details.'
+            : 'For audit integrity, consider cancelling finalized documents instead of deleting them. Deleting permanently removes this document from billing_details.'
+        }
         targetLabel={deleteTarget?.invoiceNumber}
         requireReason
         reasonPresets={['Draft Cleanup', 'Duplicate Test Entry']}

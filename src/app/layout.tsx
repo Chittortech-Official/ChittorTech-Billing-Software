@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from 'next';
-import { Plus_Jakarta_Sans } from 'next/font/google';
+import { Noto_Sans_Devanagari, Plus_Jakarta_Sans } from 'next/font/google';
 import './globals.css';
 import { AuthProvider } from '@/contexts/AuthContext';
 import { ConfirmationModalProvider } from '@/contexts/ConfirmationModalContext';
@@ -11,6 +11,13 @@ const jakarta = Plus_Jakarta_Sans({
   display: 'swap',
 });
 
+const devanagari = Noto_Sans_Devanagari({
+  subsets: ['devanagari', 'latin'],
+  weight: ['400', '500', '600', '700'],
+  variable: '--font-devanagari',
+  display: 'swap',
+});
+
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
@@ -18,9 +25,9 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: 'ChittorTech Billing | Multi-Business GST & Enterprise Invoicing',
+  title: 'ChittorTech Billing | Multi-Business Enterprise Billing & Invoicing',
   description:
-    'Enterprise multi-business billing, GST tax invoicing, quotations, payment tracking, and financial analytics platform for ChittorTech, Mewari Achaar, and Visit Chittorgarh.',
+    'Enterprise multi-business billing, invoicing, quotations, proforma invoices, and payment tracking platform for ChittorTech and Visit Chittorgarh.',
   applicationName: 'ChittorTech Billing',
   icons: {
     icon: [
@@ -40,7 +47,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className={jakarta.variable}>
+    <html lang="en" className={`${jakarta.variable} ${devanagari.variable}`}>
       <body className="min-h-[100dvh] bg-[#F5F8FC] text-[#334155] antialiased">
         <AuthProvider>
           <ConfirmationModalProvider>

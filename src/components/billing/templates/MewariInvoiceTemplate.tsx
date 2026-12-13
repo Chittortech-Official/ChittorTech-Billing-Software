@@ -3,6 +3,7 @@
 import React from 'react';
 import { BillingInvoice } from '@/types';
 import { formatDateDDMMYYYY, formatINR } from '@/lib/billing/gstEngine';
+import { BILLING_FEATURE_FLAGS, isHistoricalTaxableInvoice } from '@/lib/billing/featureFlags';
 import { DigitalSealBadge } from './DigitalSealBadge';
 
 interface TemplateProps {
@@ -61,7 +62,9 @@ export const MewariInvoiceTemplate: React.FC<TemplateProps> = ({ invoice }) => {
               {cust.address && <p className="text-xs text-slate-600 mt-1">{cust.address}</p>}
               <p className="text-[11px] text-slate-600 mt-1">
                 {cust.phone && `Ph: ${cust.phone} `}
-                {cust.gstin && `• GSTIN: ${cust.gstin}`}
+                {(BILLING_FEATURE_FLAGS.gstEnabled || isHistoricalTaxableInvoice(invoice)) &&
+                  cust.gstin &&
+                  `• GSTIN: ${cust.gstin}`}
               </p>
             </div>
             <div className="col-span-5 rounded-xl border border-slate-200 p-4 bg-slate-50/60 text-xs space-y-1">

@@ -4,12 +4,16 @@ import type {
   GstConfig,
   InvoiceLineItemInput,
 } from '@/types';
+import {
+  paiseToRupees,
+  parseDecimalToPaise,
+  roundHalfAwayFromZero,
+} from '../numericInput.ts';
 
 export const STANDARD_GST_RATES = [0, 5, 12, 18, 28] as const;
 
 export function round2(value: number): number {
-  if (!Number.isFinite(value)) return 0;
-  return Math.round((value + Number.EPSILON) * 100) / 100;
+  return paiseToRupees(parseDecimalToPaise(value));
 }
 
 /**
@@ -57,6 +61,24 @@ export function formatLongDateIN(raw?: string | Date | null): string {
   return dt.toLocaleDateString('en-IN', {
     day: 'numeric',
     month: 'long',
+    year: 'numeric',
+  });
+}
+
+export function formatAsiaKolkataDate(raw?: string | Date | null): string {
+  if (!raw) return '—';
+  const str = String(raw).trim();
+  const dt =
+    /^\d{4}-\d{2}-\d{2}$/.test(str)
+      ? new Date(`${str}T12:00:00+05:30`)
+      : raw instanceof Date
+      ? raw
+      : new Date(str);
+  if (Number.isNaN(dt.getTime())) return str;
+  return dt.toLocaleDateString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    day: '2-digit',
+    month: 'short',
     year: 'numeric',
   });
 }
@@ -119,8 +141,9 @@ export function numberToIndianWords(num: number): string {
     return str;
   };
 
-  const integerPart = Math.floor(num);
-  const paisePart = Math.round((num - integerPart) * 100);
+  const totalPaise = Math.max(0, parseDecimalToPaise(num));
+  const integerPart = Math.floor(totalPaise / 100);
+  const paisePart = totalPaise % 100;
 
   let rem = integerPart;
   let result = '';
@@ -147,13 +170,14 @@ export function numberToIndianWords(num: number): string {
   return `${rupeeText} Only`.replace(/\s+/g, ' ');
 }
 
-function computeDiscount(base: number, type: DiscountType = 'NONE', value = 0): number {
-  if (base <= 0 || !value || value <= 0 || type === 'NONE') return 0;
+function computeDiscountPaise(basePaise: number, type: DiscountType = 'NONE', value = 0): number {
+  if (basePaise <= 0 || !Number.isFinite(value) || value <= 0 || type === 'NONE') return 0;
   if (type === 'PERCENT') {
     const pct = Math.min(100, Math.max(0, value));
-    return round2((base * pct) / 100);
+    const bps = roundHalfAwayFromZero(pct * 100);
+    return roundHalfAwayFromZero((basePaise * bps) / 10_000);
   }
-  return round2(Math.min(base, value));
+  return Math.min(basePaise, Math.max(0, parseDecimalToPaise(value)));
 }
 
 export interface InvoiceCalculationResult {
@@ -183,21 +207,22 @@ export function calculateInvoiceTotals(
   const baseGstRate =
     gstConfig.taxType === 'EXEMPT' ? 0 : Math.max(0, Math.min(100, Number(gstConfig.gstRate) || 0));
 
-  // Step 1: Compute line-level gross & line discounts
+  // Step 1: Compute line-level gross & line discounts in integer paise
   const preliminary = rawItems.map((item) => {
     const qty = Math.max(0, Number(item.qty) || 0);
-    const rate = Math.max(0, Number(item.rate) || 0);
-    const grossAmount =
+    const ratePaise = Math.max(0, parseDecimalToPaise(item.rate));
+    const rate = paiseToRupees(ratePaise);
+    const grossPaise =
       item.manualAmount !== undefined && item.manualAmount !== null && item.manualAmount >= 0
-        ? round2(Number(item.manualAmount))
-        : round2(qty * rate);
+        ? parseDecimalToPaise(item.manualAmount)
+        : roundHalfAwayFromZero(qty * ratePaise);
 
-    const discountAmount = computeDiscount(
-      grossAmount,
+    const discountPaise = computeDiscountPaise(
+      grossPaise,
       item.discountType || 'NONE',
       Number(item.discountValue) || 0
     );
-    const netAfterLineDiscount = round2(Math.max(0, grossAmount - discountAmount));
+    const netAfterLineDiscountPaise = Math.max(0, grossPaise - discountPaise);
 
     const itemRate =
       gstConfig.taxType === 'EXEMPT'
@@ -210,94 +235,111 @@ export function calculateInvoiceTotals(
       ...item,
       qty,
       rate,
-      grossAmount,
-      discountAmount,
-      netAfterLineDiscount,
+      grossPaise,
+      discountPaise,
+      netAfterLineDiscountPaise,
+      grossAmount: paiseToRupees(grossPaise),
+      discountAmount: paiseToRupees(discountPaise),
+      netAfterLineDiscount: paiseToRupees(netAfterLineDiscountPaise),
       appliedGstRate: itemRate,
     };
   });
 
-  const subtotal = round2(preliminary.reduce((s, it) => s + it.grossAmount, 0));
-  const itemDiscountTotal = round2(preliminary.reduce((s, it) => s + it.discountAmount, 0));
-  const netLinesSum = round2(preliminary.reduce((s, it) => s + it.netAfterLineDiscount, 0));
+  const subtotalPaise = preliminary.reduce((s, it) => s + it.grossPaise, 0);
+  const itemDiscountTotalPaise = preliminary.reduce((s, it) => s + it.discountPaise, 0);
+  const netLinesSumPaise = preliminary.reduce((s, it) => s + it.netAfterLineDiscountPaise, 0);
 
   // Step 2: Invoice-level discount distributed proportionally so per-line GST remains accurate
-  const invoiceDiscountAmount = computeDiscount(
-    netLinesSum,
+  const invoiceDiscountPaise = computeDiscountPaise(
+    netLinesSumPaise,
     gstConfig.invoiceDiscountType || 'NONE',
     Number(gstConfig.invoiceDiscountValue) || 0
   );
 
-  let remainingInvDiscount = invoiceDiscountAmount;
-  const calculatedItems: CalculatedLineItem[] = preliminary.map((it, idx) => {
-    let lineInvDiscountShare = 0;
-    if (invoiceDiscountAmount > 0 && netLinesSum > 0) {
+  let remainingInvDiscountPaise = invoiceDiscountPaise;
+  const calculatedItemsPaise = preliminary.map((it, idx) => {
+    let lineInvDiscountSharePaise = 0;
+    if (invoiceDiscountPaise > 0 && netLinesSumPaise > 0) {
       if (idx === preliminary.length - 1) {
-        lineInvDiscountShare = round2(remainingInvDiscount);
+        lineInvDiscountSharePaise = remainingInvDiscountPaise;
       } else {
-        lineInvDiscountShare = round2((it.netAfterLineDiscount / netLinesSum) * invoiceDiscountAmount);
-        remainingInvDiscount = round2(remainingInvDiscount - lineInvDiscountShare);
+        lineInvDiscountSharePaise = roundHalfAwayFromZero(
+          (it.netAfterLineDiscountPaise / netLinesSumPaise) * invoiceDiscountPaise
+        );
+        remainingInvDiscountPaise -= lineInvDiscountSharePaise;
       }
     }
 
-    const taxableAmount = round2(Math.max(0, it.netAfterLineDiscount - lineInvDiscountShare));
+    const taxablePaise = Math.max(0, it.netAfterLineDiscountPaise - lineInvDiscountSharePaise);
 
     let cgstRate = 0;
     let sgstRate = 0;
     let igstRate = 0;
-    let cgstAmount = 0;
-    let sgstAmount = 0;
-    let igstAmount = 0;
+    let cgstPaise = 0;
+    let sgstPaise = 0;
+    let igstPaise = 0;
 
     if (gstConfig.taxType === 'CGST_SGST' && it.appliedGstRate > 0) {
       cgstRate = round2(it.appliedGstRate / 2);
       sgstRate = round2(it.appliedGstRate / 2);
-      cgstAmount = round2((taxableAmount * cgstRate) / 100);
-      sgstAmount = round2((taxableAmount * sgstRate) / 100);
+      cgstPaise = roundHalfAwayFromZero((taxablePaise * roundHalfAwayFromZero(cgstRate * 100)) / 10_000);
+      sgstPaise = roundHalfAwayFromZero((taxablePaise * roundHalfAwayFromZero(sgstRate * 100)) / 10_000);
     } else if (gstConfig.taxType === 'IGST' && it.appliedGstRate > 0) {
       igstRate = it.appliedGstRate;
-      igstAmount = round2((taxableAmount * igstRate) / 100);
+      igstPaise = roundHalfAwayFromZero((taxablePaise * roundHalfAwayFromZero(igstRate * 100)) / 10_000);
     }
 
-    const taxAmount = round2(cgstAmount + sgstAmount + igstAmount);
-    const lineTotal = round2(taxableAmount + taxAmount);
+    const taxPaise = cgstPaise + sgstPaise + igstPaise;
+    const lineTotalPaise = taxablePaise + taxPaise;
 
     return {
-      ...it,
-      taxableAmount,
-      cgstRate,
-      sgstRate,
-      igstRate,
-      cgstAmount,
-      sgstAmount,
-      igstAmount,
-      taxAmount,
-      lineTotal,
+      taxablePaise,
+      cgstPaise,
+      sgstPaise,
+      igstPaise,
+      item: {
+        ...it,
+        taxableAmount: paiseToRupees(taxablePaise),
+        cgstRate,
+        sgstRate,
+        igstRate,
+        cgstAmount: paiseToRupees(cgstPaise),
+        sgstAmount: paiseToRupees(sgstPaise),
+        igstAmount: paiseToRupees(igstPaise),
+        taxAmount: paiseToRupees(taxPaise),
+        lineTotal: paiseToRupees(lineTotalPaise),
+      } satisfies CalculatedLineItem,
     };
   });
 
-  const taxableValue = round2(calculatedItems.reduce((s, it) => s + it.taxableAmount, 0));
-  const cgstTotal = round2(calculatedItems.reduce((s, it) => s + it.cgstAmount, 0));
-  const sgstTotal = round2(calculatedItems.reduce((s, it) => s + it.sgstAmount, 0));
-  const igstTotal = round2(calculatedItems.reduce((s, it) => s + it.igstAmount, 0));
-  const taxTotal = round2(cgstTotal + sgstTotal + igstTotal);
-  const discountTotal = round2(itemDiscountTotal + invoiceDiscountAmount);
+  const calculatedItems: CalculatedLineItem[] = calculatedItemsPaise.map((x) => x.item);
+  const taxableValuePaise = calculatedItemsPaise.reduce((s, x) => s + x.taxablePaise, 0);
+  const cgstTotalPaise = calculatedItemsPaise.reduce((s, x) => s + x.cgstPaise, 0);
+  const sgstTotalPaise = calculatedItemsPaise.reduce((s, x) => s + x.sgstPaise, 0);
+  const igstTotalPaise = calculatedItemsPaise.reduce((s, x) => s + x.igstPaise, 0);
+  const taxTotalPaise = cgstTotalPaise + sgstTotalPaise + igstTotalPaise;
+  const discountTotalPaise = itemDiscountTotalPaise + invoiceDiscountPaise;
 
-  const rawGrandTotal = round2(taxableValue + taxTotal);
-  const grandTotal = gstConfig.enableRoundOff ? Math.round(rawGrandTotal) : rawGrandTotal;
-  const roundOff = gstConfig.enableRoundOff ? round2(grandTotal - rawGrandTotal) : 0;
+  const rawGrandTotalPaise = taxableValuePaise + taxTotalPaise;
+  const grandTotal = gstConfig.enableRoundOff
+    ? Math.round(rawGrandTotalPaise / 100)
+    : paiseToRupees(rawGrandTotalPaise);
+  const grandTotalPaise = gstConfig.enableRoundOff ? grandTotal * 100 : rawGrandTotalPaise;
+  const roundOff = gstConfig.enableRoundOff
+    ? paiseToRupees(grandTotalPaise - rawGrandTotalPaise)
+    : 0;
 
   return {
     items: calculatedItems,
-    subtotal,
-    itemDiscountTotal,
-    invoiceDiscountAmount,
-    discountTotal,
-    taxableValue,
-    cgstTotal,
-    sgstTotal,
-    igstTotal,
-    taxTotal,
+    subtotal: paiseToRupees(subtotalPaise),
+    itemDiscountTotal: paiseToRupees(itemDiscountTotalPaise),
+    invoiceDiscountAmount: paiseToRupees(invoiceDiscountPaise),
+    discountTotal: paiseToRupees(discountTotalPaise),
+    taxableValue: paiseToRupees(taxableValuePaise),
+    cgstTotal: paiseToRupees(cgstTotalPaise),
+    sgstTotal: paiseToRupees(sgstTotalPaise),
+    igstTotal: paiseToRupees(igstTotalPaise),
+    taxTotal: paiseToRupees(taxTotalPaise),
     roundOff,
     grandTotal,
     amountInWords: numberToIndianWords(grandTotal),

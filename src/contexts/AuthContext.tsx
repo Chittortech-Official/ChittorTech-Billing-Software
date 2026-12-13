@@ -2,6 +2,7 @@
 
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import { AdminUserSession } from '@/types';
+import { clearAllSessionSignatures } from '@/lib/billing/signatureStore';
 
 interface AuthDiagnostics {
   hasPasscode: boolean;
@@ -73,6 +74,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // Ignore network errors during logout cleanup
     } finally {
+      clearAllSessionSignatures();
       setUser(null);
     }
   }, []);

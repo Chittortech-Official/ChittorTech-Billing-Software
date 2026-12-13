@@ -5,7 +5,9 @@ import { Package, Plus, Search, Edit3, Trash2, X, Save, Loader2 } from 'lucide-r
 import { useBusiness } from '@/contexts/BusinessContext';
 import { useConfirmationModal } from '@/contexts/ConfirmationModalContext';
 import { ConfirmActionModal } from '@/components/common/ConfirmActionModal';
+import { NumericInput } from '@/components/common/NumericInput';
 import { formatINR } from '@/lib/billing/gstEngine';
+import { BILLING_FEATURE_FLAGS } from '@/lib/billing/featureFlags';
 import { BillingProduct } from '@/types';
 
 const EMPTY_PRODUCT = {
@@ -16,7 +18,7 @@ const EMPTY_PRODUCT = {
   hsnSac: '998314',
   unit: 'Units',
   defaultWeight: '',
-  price: 0,
+  price: null as number | null,
   gstRate: 18,
   category: 'IT & Software',
   active: true,
@@ -28,7 +30,19 @@ export const ProductsView: React.FC = () => {
 
   const [search, setSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
-  const [form, setForm] = useState(EMPTY_PRODUCT);
+  const [form, setForm] = useState<{
+    id: string;
+    name: string;
+    description: string;
+    itemType: 'service' | 'product';
+    hsnSac: string;
+    unit: string;
+    defaultWeight: string;
+    price: number | null;
+    gstRate: number;
+    category: string;
+    active: boolean;
+  }>(EMPTY_PRODUCT);
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<BillingProduct | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -80,7 +94,7 @@ export const ProductsView: React.FC = () => {
           ...form,
           id: form.id || undefined,
           businessId: activeBusiness.id,
-          price: Number(form.price) || 0,
+          price: form.price ?? 0,
           gstRate: Number(form.gstRate) || 0,
         }),
       });
@@ -145,7 +159,9 @@ export const ProductsView: React.FC = () => {
             </h2>
           </div>
           <p className="text-xs text-[#64748B] mt-0.5">
-            Reusable line items with HSN/SAC codes, GST %, unit rates, and optional weight defaults ({products.length} items).
+            {BILLING_FEATURE_FLAGS.gstEnabled
+              ? `Reusable line items with HSN/SAC codes, GST %, unit rates, and optional weight defaults (${products.length} items).`
+              : `Reusable line items with unit rates, categories, and optional weight defaults (${products.length} items).`}
           </p>
         </div>
 
@@ -166,7 +182,11 @@ export const ProductsView: React.FC = () => {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search items by title, HSN/SAC code, or category..."
+            placeholder={
+              BILLING_FEATURE_FLAGS.gstEnabled
+                ? 'Search items by title, HSN/SAC code, or category...'
+                : 'Search items by title or category...'
+            }
             className="w-full rounded-xl border border-slate-200 pl-9 pr-3 py-2 text-xs text-slate-800 focus:border-[#2563EB] focus:outline-none"
           />
         </div>
@@ -195,15 +215,19 @@ export const ProductsView: React.FC = () => {
                   <th className="py-3.5 px-3 whitespace-nowrap border-r border-slate-700 bg-slate-900 text-slate-100 font-bold">
                     Type / Category
                   </th>
-                  <th className="py-3.5 px-3 whitespace-nowrap border-r border-slate-700 bg-slate-900 text-slate-100 font-bold">
-                    HSN / SAC
-                  </th>
+                  {BILLING_FEATURE_FLAGS.gstEnabled && (
+                    <th className="py-3.5 px-3 whitespace-nowrap border-r border-slate-700 bg-slate-900 text-slate-100 font-bold">
+                      HSN / SAC
+                    </th>
+                  )}
                   <th className="py-3.5 px-3 text-right whitespace-nowrap border-r border-slate-700 bg-slate-900 text-slate-100 font-bold">
                     Unit Price
                   </th>
-                  <th className="py-3.5 px-3 text-right whitespace-nowrap border-r border-slate-700 bg-slate-900 text-slate-100 font-bold">
-                    GST %
-                  </th>
+                  {BILLING_FEATURE_FLAGS.gstEnabled && (
+                    <th className="py-3.5 px-3 text-right whitespace-nowrap border-r border-slate-700 bg-slate-900 text-slate-100 font-bold">
+                      GST %
+                    </th>
+                  )}
                   <th className="py-3.5 px-4 text-center whitespace-nowrap bg-slate-900 text-slate-100 font-bold">
                     Actions
                   </th>
@@ -224,15 +248,19 @@ export const ProductsView: React.FC = () => {
                       </span>
                       <span className="ml-1.5 text-slate-600">{p.category}</span>
                     </td>
-                    <td className="py-3 px-3 whitespace-nowrap border-r border-b border-slate-200 font-mono font-semibold text-slate-700">
-                      {p.hsnSac || '—'}
-                    </td>
+                    {BILLING_FEATURE_FLAGS.gstEnabled && (
+                      <td className="py-3 px-3 whitespace-nowrap border-r border-b border-slate-200 font-mono font-semibold text-slate-700">
+                        {p.hsnSac || '—'}
+                      </td>
+                    )}
                     <td className="py-3 px-3 text-right whitespace-nowrap border-r border-b border-slate-200 font-mono font-bold text-slate-900">
                       {formatINR(p.price, activeBusiness.defaultCurrency)} / {p.unit}
                     </td>
-                    <td className="py-3 px-3 text-right whitespace-nowrap border-r border-b border-slate-200 font-mono">
-                      {p.gstRate}%
-                    </td>
+                    {BILLING_FEATURE_FLAGS.gstEnabled && (
+                      <td className="py-3 px-3 text-right whitespace-nowrap border-r border-b border-slate-200 font-mono">
+                        {p.gstRate}%
+                      </td>
+                    )}
                     <td className="py-3 px-4 text-center whitespace-nowrap border-b border-slate-200">
                       <div className="inline-flex items-center gap-1.5">
                         <button
@@ -295,47 +323,54 @@ export const ProductsView: React.FC = () => {
                   onChange={(e) => setForm({ ...form, itemType: e.target.value as 'service' | 'product' })}
                   className="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white"
                 >
-                  <option value="service">Service (SAC)</option>
-                  <option value="product">Goods / Product (HSN)</option>
+                  <option value="service">
+                    {BILLING_FEATURE_FLAGS.gstEnabled ? 'Service (SAC)' : 'Service'}
+                  </option>
+                  <option value="product">
+                    {BILLING_FEATURE_FLAGS.gstEnabled ? 'Goods / Product (HSN)' : 'Goods / Product'}
+                  </option>
                 </select>
               </div>
 
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">HSN / SAC Code</label>
-                <input
-                  type="text"
-                  value={form.hsnSac}
-                  onChange={(e) => setForm({ ...form, hsnSac: e.target.value })}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono"
-                />
-              </div>
+              {BILLING_FEATURE_FLAGS.gstEnabled && (
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">HSN / SAC Code</label>
+                  <input
+                    type="text"
+                    value={form.hsnSac}
+                    onChange={(e) => setForm({ ...form, hsnSac: e.target.value })}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono"
+                  />
+                </div>
+              )}
 
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Default Unit Price</label>
-                <input
-                  type="number"
-                  min={0}
-                  step="0.01"
+                <NumericInput
+                  mode="decimal"
                   value={form.price}
-                  onChange={(e) => setForm({ ...form, price: Number(e.target.value) })}
+                  onChangeValue={(next) => setForm({ ...form, price: next })}
+                  placeholder="0.00"
                   className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono"
                 />
               </div>
 
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">GST Rate (%)</label>
-                <select
-                  value={form.gstRate}
-                  onChange={(e) => setForm({ ...form, gstRate: Number(e.target.value) })}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white font-mono"
-                >
-                  {[0, 5, 12, 18, 28].map((r) => (
-                    <option key={r} value={r}>
-                      {r}%
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {BILLING_FEATURE_FLAGS.gstEnabled && (
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">GST Rate (%)</label>
+                  <select
+                    value={form.gstRate}
+                    onChange={(e) => setForm({ ...form, gstRate: Number(e.target.value) })}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white font-mono"
+                  >
+                    {[0, 5, 12, 18, 28].map((r) => (
+                      <option key={r} value={r}>
+                        {r}%
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Unit (e.g. Units, Kg, Hours)</label>

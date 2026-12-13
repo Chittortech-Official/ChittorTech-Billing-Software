@@ -3,6 +3,7 @@
 import React from 'react';
 import { BillingInvoice } from '@/types';
 import { formatDateDDMMYYYY, formatINR } from '@/lib/billing/gstEngine';
+import { BILLING_FEATURE_FLAGS, isHistoricalTaxableInvoice } from '@/lib/billing/featureFlags';
 import { DigitalSealBadge } from './DigitalSealBadge';
 
 interface TemplateProps {
@@ -13,6 +14,8 @@ export const ModernInvoiceTemplate: React.FC<TemplateProps> = ({ invoice }) => {
   const biz = invoice.businessSnapshot;
   const cust = invoice.customer;
   const sym = invoice.currencySymbol || '₹';
+  const showGstColumns =
+    BILLING_FEATURE_FLAGS.gstEnabled || isHistoricalTaxableInvoice(invoice);
 
   return (
     <div
@@ -62,7 +65,7 @@ export const ModernInvoiceTemplate: React.FC<TemplateProps> = ({ invoice }) => {
             <p className="text-[11px] text-slate-600 mt-1.5">
               {cust.phone && `${cust.phone}  `}
               {cust.email && `• ${cust.email}`}
-              {cust.gstin && ` • GSTIN: ${cust.gstin}`}
+              {showGstColumns && cust.gstin && ` • GSTIN: ${cust.gstin}`}
             </p>
           </div>
 
@@ -89,7 +92,7 @@ export const ModernInvoiceTemplate: React.FC<TemplateProps> = ({ invoice }) => {
                 <th className="py-3 px-4">Item Description</th>
                 <th className="py-3 px-3 text-right">Qty</th>
                 <th className="py-3 px-3 text-right">Unit Price</th>
-                <th className="py-3 px-3 text-right">GST</th>
+                {showGstColumns && <th className="py-3 px-3 text-right">GST</th>}
                 <th className="py-3 px-4 text-right">Line Total</th>
               </tr>
             </thead>
@@ -100,9 +103,11 @@ export const ModernInvoiceTemplate: React.FC<TemplateProps> = ({ invoice }) => {
                   <td className="py-3 px-4 font-semibold text-slate-800">{item.description}</td>
                   <td className="py-3 px-3 text-right font-mono">{item.qty}</td>
                   <td className="py-3 px-3 text-right font-mono">{formatINR(item.rate, sym)}</td>
-                  <td className="py-3 px-3 text-right font-mono text-slate-600">
-                    {formatINR(item.taxAmount, sym)}
-                  </td>
+                  {showGstColumns && (
+                    <td className="py-3 px-3 text-right font-mono text-slate-600">
+                      {formatINR(item.taxAmount, sym)}
+                    </td>
+                  )}
                   <td className="py-3 px-4 text-right font-mono font-bold text-slate-900">
                     {formatINR(item.lineTotal, sym)}
                   </td>
@@ -133,13 +138,21 @@ export const ModernInvoiceTemplate: React.FC<TemplateProps> = ({ invoice }) => {
           <div className="col-span-5 text-right flex flex-col items-end space-y-3">
             <div className="w-full rounded-xl border border-slate-200 p-3.5 text-xs space-y-1">
               <div className="flex justify-between">
-                <span className="text-slate-500">Taxable</span>
-                <span className="font-mono font-semibold">{formatINR(invoice.taxableValue, sym)}</span>
+                <span className="text-slate-500">Subtotal</span>
+                <span className="font-mono font-semibold">{formatINR(invoice.subtotal, sym)}</span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Tax (GST)</span>
-                <span className="font-mono font-semibold">{formatINR(invoice.taxTotal, sym)}</span>
-              </div>
+              {invoice.discountTotal > 0 && (
+                <div className="flex justify-between text-teal-700">
+                  <span>Discount</span>
+                  <span className="font-mono font-semibold">-{formatINR(invoice.discountTotal, sym)}</span>
+                </div>
+              )}
+              {showGstColumns && invoice.taxTotal > 0 && (
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Tax (GST)</span>
+                  <span className="font-mono font-semibold">{formatINR(invoice.taxTotal, sym)}</span>
+                </div>
+              )}
               <div className="flex justify-between pt-1.5 border-t border-slate-200 font-extrabold text-sm text-blue-700">
                 <span>Grand Total</span>
                 <span className="font-mono">{formatINR(invoice.grandTotal, sym)}</span>
@@ -164,7 +177,7 @@ export const ModernInvoiceTemplate: React.FC<TemplateProps> = ({ invoice }) => {
             </span>
           )}
         </div>
-        <span>{biz.gstin ? `GSTIN: ${biz.gstin}` : biz.legalName}</span>
+        <span>{showGstColumns && biz.gstin ? `GSTIN: ${biz.gstin}` : biz.legalName}</span>
       </div>
     </div>
   );

@@ -16,6 +16,8 @@ import { useBusiness } from '@/contexts/BusinessContext';
 import { useConfirmationModal } from '@/contexts/ConfirmationModalContext';
 import { calculateInvoiceTotals, formatINR, getIndianFinancialYear } from '@/lib/billing/gstEngine';
 import { getDocumentPrefix, INDIAN_STATES } from '@/lib/billing/businesses';
+import { BILLING_FEATURE_FLAGS, isHistoricalTaxableInvoice } from '@/lib/billing/featureFlags';
+import { NumericInput } from '@/components/common/NumericInput';
 import { InvoicePreviewModal } from './templates/InvoicePreviewModal';
 import {
   BillingDocumentType,
@@ -29,12 +31,24 @@ import {
   PaymentMethod,
 } from '@/types';
 
+interface BuilderLineItem extends Omit<InvoiceLineItemInput, 'qty' | 'rate'> {
+  qty: number | null;
+  rate: number | null;
+}
+
 interface InvoiceBuilderProps {
   initialInvoice?: BillingInvoice | null;
   duplicateSource?: BillingInvoice | null;
   defaultDocumentType?: BillingDocumentType;
   onSavedSuccess: () => void;
 }
+
+const STANDARD_DOC_TYPES: { value: BillingDocumentType; label: string }[] = [
+  { value: 'SERVICE_INVOICE', label: 'Standard Invoice' },
+  { value: 'PAYMENT_RECEIPT', label: 'Payment Receipt' },
+  { value: 'QUOTATION', label: 'Quotation' },
+  { value: 'PROFORMA_INVOICE', label: 'Proforma Invoice' },
+];
 
 const DOC_TYPES: { value: BillingDocumentType; label: string }[] = [
   { value: 'TAX_INVOICE', label: 'GST Tax Invoice' },
@@ -56,7 +70,7 @@ const TEMPLATES: { value: InvoiceTemplateId; label: string }[] = [
 export const InvoiceBuilder: React.FC<InvoiceBuilderProps> = ({
   initialInvoice,
   duplicateSource,
-  defaultDocumentType = 'TAX_INVOICE',
+  defaultDocumentType = BILLING_FEATURE_FLAGS.gstEnabled ? 'TAX_INVOICE' : 'SERVICE_INVOICE',
   onSavedSuccess,
 }) => {
   const { activeBusiness, customers, products, refreshAllData } = useBusiness();
@@ -64,12 +78,28 @@ export const InvoiceBuilder: React.FC<InvoiceBuilderProps> = ({
 
   const source = initialInvoice || duplicateSource || null;
   const isEditing = Boolean(initialInvoice);
+  const showGstUi = BILLING_FEATURE_FLAGS.gstEnabled || isHistoricalTaxableInvoice(source);
 
-  const [documentType, setDocumentType] = useState<BillingDocumentType>(
-    source?.documentType || defaultDocumentType
+  const visibleDocTypes = showGstUi ? DOC_TYPES : STANDARD_DOC_TYPES;
+  const visibleTemplates = TEMPLATES.filter(
+    (t) => t.value !== 'mewari' && (showGstUi || t.value !== 'gst_tax')
   );
+
+  const initialDocType: BillingDocumentType =
+    source?.documentType ||
+    (!showGstUi && defaultDocumentType === 'TAX_INVOICE' ? 'SERVICE_INVOICE' : defaultDocumentType);
+
+  const resolvedDefaultTemplate: InvoiceTemplateId =
+    activeBusiness.defaultTemplate === 'mewari' ||
+    (!showGstUi && activeBusiness.defaultTemplate === 'gst_tax')
+      ? 'service_classic'
+      : activeBusiness.defaultTemplate || (showGstUi ? 'gst_tax' : 'service_classic');
+
+  const [documentType, setDocumentType] = useState<BillingDocumentType>(initialDocType);
   const [templateId, setTemplateId] = useState<InvoiceTemplateId>(
-    source?.templateId || activeBusiness.defaultTemplate || 'gst_tax'
+    source?.templateId === 'mewari' || (!showGstUi && source?.templateId === 'gst_tax')
+      ? 'service_classic'
+      : source?.templateId || resolvedDefaultTemplate
   );
   const [invoiceNumber, setInvoiceNumber] = useState(
     initialInvoice ? initialInvoice.invoiceNumber : ''
@@ -85,6 +115,9 @@ export const InvoiceBuilder: React.FC<InvoiceBuilderProps> = ({
   );
   const [status, setStatus] = useState<InvoiceStatus>(
     initialInvoice ? initialInvoice.status : 'UNPAID'
+  );
+  const [amountPaid, setAmountPaid] = useState<number | null>(
+    initialInvoice?.amountPaid ?? null
   );
 
   // Customer Snapshot
@@ -103,15 +136,18 @@ export const InvoiceBuilder: React.FC<InvoiceBuilderProps> = ({
 
   // GST Config
   const [taxType, setTaxType] = useState<GstTaxType>(
-    source?.gstConfig.taxType || (activeBusiness.gstRegistered ? 'CGST_SGST' : 'EXEMPT')
+    source?.gstConfig.taxType ||
+      (showGstUi && activeBusiness.gstRegistered ? 'CGST_SGST' : 'EXEMPT')
   );
   const [gstRate, setGstRate] = useState<number>(
-    source?.gstConfig.gstRate ?? activeBusiness.defaultGstRate
+    source?.gstConfig.gstRate ?? (showGstUi ? activeBusiness.defaultGstRate : 0)
   );
   const [placeOfSupply, setPlaceOfSupply] = useState(
     source?.gstConfig.placeOfSupply || activeBusiness.state
   );
-  const [primarySac, setPrimarySac] = useState(source?.gstConfig.primarySac || '998314');
+  const [primarySac, setPrimarySac] = useState(
+    source?.gstConfig.primarySac ?? (showGstUi ? '998314' : '')
+  );
   const [reverseCharge, setReverseCharge] = useState(
     Boolean(source?.gstConfig.reverseCharge)
   );
@@ -121,12 +157,12 @@ export const InvoiceBuilder: React.FC<InvoiceBuilderProps> = ({
   const [invoiceDiscountType, setInvoiceDiscountType] = useState<DiscountType>(
     source?.gstConfig.invoiceDiscountType || 'NONE'
   );
-  const [invoiceDiscountValue, setInvoiceDiscountValue] = useState<number>(
-    source?.gstConfig.invoiceDiscountValue || 0
+  const [invoiceDiscountValue, setInvoiceDiscountValue] = useState<number | null>(
+    source?.gstConfig.invoiceDiscountValue ?? null
   );
 
   // Items
-  const [items, setItems] = useState<InvoiceLineItemInput[]>(() =>
+  const [items, setItems] = useState<BuilderLineItem[]>(() =>
     source?.items?.length
       ? source.items.map((it) => ({
           id: it.id,
@@ -149,7 +185,7 @@ export const InvoiceBuilder: React.FC<InvoiceBuilderProps> = ({
               activeBusiness.id === 'chittortech'
                 ? 'Software Development & Digital Infrastructure Services'
                 : 'Service / Goods Particulars',
-            hsnSac: '998314',
+            hsnSac: showGstUi ? '998314' : '',
             weight: '',
             unit: 'Units',
             qty: 1,
@@ -190,9 +226,17 @@ export const InvoiceBuilder: React.FC<InvoiceBuilderProps> = ({
   // Refresh defaults when switching active Business on a brand new invoice
   useEffect(() => {
     if (!source) {
-      setTemplateId(activeBusiness.defaultTemplate || 'gst_tax');
-      setGstRate(activeBusiness.defaultGstRate);
-      setTaxType(activeBusiness.gstRegistered ? 'CGST_SGST' : 'EXEMPT');
+      const nextTemplate: InvoiceTemplateId =
+        activeBusiness.defaultTemplate === 'mewari' ||
+        (!BILLING_FEATURE_FLAGS.gstEnabled && activeBusiness.defaultTemplate === 'gst_tax')
+          ? 'service_classic'
+          : activeBusiness.defaultTemplate ||
+            (BILLING_FEATURE_FLAGS.gstEnabled ? 'gst_tax' : 'service_classic');
+      setTemplateId(nextTemplate);
+      setGstRate(BILLING_FEATURE_FLAGS.gstEnabled ? activeBusiness.defaultGstRate : 0);
+      setTaxType(
+        BILLING_FEATURE_FLAGS.gstEnabled && activeBusiness.gstRegistered ? 'CGST_SGST' : 'EXEMPT'
+      );
       setPlaceOfSupply(activeBusiness.state);
       setCustState(activeBusiness.state);
       setPaymentInfo(activeBusiness.paymentInstructions || '');
@@ -231,7 +275,7 @@ export const InvoiceBuilder: React.FC<InvoiceBuilderProps> = ({
   const handlePlaceOfSupplyChange = (nextState: string) => {
     setPlaceOfSupply(nextState);
     setCustState(nextState);
-    if (!activeBusiness.gstRegistered) return;
+    if (!showGstUi || !activeBusiness.gstRegistered) return;
     if (nextState.trim().toLowerCase() === activeBusiness.state.trim().toLowerCase()) {
       setTaxType('CGST_SGST');
     } else {
@@ -295,24 +339,31 @@ export const InvoiceBuilder: React.FC<InvoiceBuilderProps> = ({
     setItems((prev) => prev.filter((r) => r.id !== id));
   };
 
-  const updateItem = (id: string, patch: Partial<InvoiceLineItemInput>) => {
+  const updateItem = (id: string, patch: Partial<BuilderLineItem>) => {
     setItems((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)));
   };
 
   const calc = useMemo(
     () =>
-      calculateInvoiceTotals(items, {
-        taxType,
-        gstRate: Number(gstRate) || 0,
-        placeOfSupply,
-        reverseCharge,
-        primarySac,
-        documentBadge: 'ORIGINAL FOR RECIPIENT',
-        serviceSummaryNote: '',
-        enableRoundOff,
-        invoiceDiscountType,
-        invoiceDiscountValue: Number(invoiceDiscountValue) || 0,
-      }),
+      calculateInvoiceTotals(
+        items.map((it) => ({
+          ...it,
+          qty: it.qty ?? 0,
+          rate: it.rate ?? 0,
+        })),
+        {
+          taxType,
+          gstRate: Number(gstRate) || 0,
+          placeOfSupply,
+          reverseCharge,
+          primarySac,
+          documentBadge: 'ORIGINAL FOR RECIPIENT',
+          serviceSummaryNote: '',
+          enableRoundOff,
+          invoiceDiscountType,
+          invoiceDiscountValue: invoiceDiscountValue ?? 0,
+        }
+      ),
     [
       items,
       taxType,
@@ -364,7 +415,7 @@ export const InvoiceBuilder: React.FC<InvoiceBuilderProps> = ({
         serviceSummaryNote: '',
         enableRoundOff,
         invoiceDiscountType,
-        invoiceDiscountValue,
+        invoiceDiscountValue: invoiceDiscountValue ?? 0,
       },
       items: calc.items,
       subtotal: calc.subtotal,
@@ -437,6 +488,20 @@ export const InvoiceBuilder: React.FC<InvoiceBuilderProps> = ({
       showError({ title: 'Incomplete Line Item', message: 'Every line item must have a description.' });
       return;
     }
+    if (items.some((it) => it.qty === null || it.qty < 0 || it.rate === null || it.rate < 0)) {
+      showError({
+        title: 'Incomplete Pricing',
+        message: 'Enter valid Quantity and Rate for every line item (enter 0 explicitly if zero).',
+      });
+      return;
+    }
+    if (status === 'PARTIAL' && (amountPaid === null || amountPaid < 0)) {
+      showError({
+        title: 'Incomplete Payment',
+        message: 'Enter the Amount Received for a Partial invoice.',
+      });
+      return;
+    }
     setShowReviewModal(true);
   };
 
@@ -478,9 +543,13 @@ export const InvoiceBuilder: React.FC<InvoiceBuilderProps> = ({
           serviceSummaryNote: '',
           enableRoundOff,
           invoiceDiscountType,
-          invoiceDiscountValue: Number(invoiceDiscountValue) || 0,
+          invoiceDiscountValue: invoiceDiscountValue ?? 0,
         },
-        items,
+        items: items.map((it) => ({
+          ...it,
+          qty: it.qty ?? 0,
+          rate: it.rate ?? 0,
+        })),
         paymentMethod,
         paymentInfo,
         terms: termsText
@@ -488,6 +557,12 @@ export const InvoiceBuilder: React.FC<InvoiceBuilderProps> = ({
           .map((t) => t.trim())
           .filter(Boolean),
         notes,
+        amountPaid:
+          status === 'PAID'
+            ? calc.grandTotal
+            : status === 'PARTIAL'
+            ? amountPaid ?? 0
+            : initialInvoice?.amountPaid ?? 0,
         digitalSeal,
         editReason: isEditing ? editReason.trim() || 'Invoice updated' : undefined,
       };
@@ -536,7 +611,10 @@ export const InvoiceBuilder: React.FC<InvoiceBuilderProps> = ({
               : `New Document • ${activeBusiness.tradeName}`}
           </h2>
           <p className="text-xs text-slate-500">
-            Entity-isolated sequential numbering • GST &amp; Indian Rupee words calculated automatically
+            Entity-isolated sequential numbering •{' '}
+            {showGstUi
+              ? 'GST & Indian Rupee words calculated automatically'
+              : 'Totals & Indian Rupee words calculated automatically'}
           </p>
         </div>
 
@@ -567,7 +645,7 @@ export const InvoiceBuilder: React.FC<InvoiceBuilderProps> = ({
               onChange={(e) => setDocumentType(e.target.value as BillingDocumentType)}
               className="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white font-semibold"
             >
-              {DOC_TYPES.map((t) => (
+              {visibleDocTypes.map((t) => (
                 <option key={t.value} value={t.value}>
                   {t.label}
                 </option>
@@ -582,7 +660,7 @@ export const InvoiceBuilder: React.FC<InvoiceBuilderProps> = ({
               onChange={(e) => setTemplateId(e.target.value as InvoiceTemplateId)}
               className="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white font-semibold"
             >
-              {TEMPLATES.map((tpl) => (
+              {visibleTemplates.map((tpl) => (
                 <option key={tpl.value} value={tpl.value}>
                   {tpl.label}
                 </option>
@@ -639,45 +717,49 @@ export const InvoiceBuilder: React.FC<InvoiceBuilderProps> = ({
             />
           </div>
 
-          <div>
-            <label className="block font-bold text-slate-700 mb-1">GST Tax Regime</label>
-            <select
-              value={taxType}
-              onChange={(e) => setTaxType(e.target.value as GstTaxType)}
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white font-semibold"
-            >
-              <option value="CGST_SGST">Intra-State (CGST + SGST)</option>
-              <option value="IGST">Inter-State (IGST)</option>
-              <option value="EXEMPT">Exempt / Non-GST</option>
-            </select>
-          </div>
+          {showGstUi && (
+            <>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">GST Tax Regime</label>
+                <select
+                  value={taxType}
+                  onChange={(e) => setTaxType(e.target.value as GstTaxType)}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white font-semibold"
+                >
+                  <option value="CGST_SGST">Intra-State (CGST + SGST)</option>
+                  <option value="IGST">Inter-State (IGST)</option>
+                  <option value="EXEMPT">Exempt / Non-GST</option>
+                </select>
+              </div>
 
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">GST Rate %</label>
-              <select
-                value={gstRate}
-                disabled={taxType === 'EXEMPT'}
-                onChange={(e) => setGstRate(Number(e.target.value))}
-                className="w-full rounded-xl border border-slate-300 px-2.5 py-2 bg-white font-mono"
-              >
-                {[0, 5, 12, 18, 28].map((r) => (
-                  <option key={r} value={r}>
-                    {r}%
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">Primary SAC</label>
-              <input
-                type="text"
-                value={primarySac}
-                onChange={(e) => setPrimarySac(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 px-2.5 py-2 font-mono"
-              />
-            </div>
-          </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">GST Rate %</label>
+                  <select
+                    value={gstRate}
+                    disabled={taxType === 'EXEMPT'}
+                    onChange={(e) => setGstRate(Number(e.target.value))}
+                    className="w-full rounded-xl border border-slate-300 px-2.5 py-2 bg-white font-mono"
+                  >
+                    {[0, 5, 12, 18, 28].map((r) => (
+                      <option key={r} value={r}>
+                        {r}%
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Primary SAC</label>
+                  <input
+                    type="text"
+                    value={primarySac}
+                    onChange={(e) => setPrimarySac(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 px-2.5 py-2 font-mono"
+                  />
+                </div>
+              </div>
+            </>
+          )}
         </div>
 
         {/* Client Details Block */}
@@ -726,16 +808,18 @@ export const InvoiceBuilder: React.FC<InvoiceBuilderProps> = ({
                 className="w-full rounded-xl border border-slate-300 px-3 py-2"
               />
             </div>
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">Customer GSTIN</label>
-              <input
-                type="text"
-                value={custGstin}
-                onChange={(e) => setCustGstin(e.target.value.toUpperCase())}
-                placeholder="Optional (leave blank for B2C)"
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono uppercase"
-              />
-            </div>
+            {showGstUi && (
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Customer GSTIN</label>
+                <input
+                  type="text"
+                  value={custGstin}
+                  onChange={(e) => setCustGstin(e.target.value.toUpperCase())}
+                  placeholder="Optional (leave blank for B2C)"
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono uppercase"
+                />
+              </div>
+            )}
             <div>
               <label className="block font-bold text-slate-700 mb-1">Phone</label>
               <input
@@ -755,7 +839,9 @@ export const InvoiceBuilder: React.FC<InvoiceBuilderProps> = ({
               />
             </div>
             <div>
-              <label className="block font-bold text-slate-700 mb-1">Place of Supply State</label>
+              <label className="block font-bold text-slate-700 mb-1">
+                {showGstUi ? 'Place of Supply State' : 'State'}
+              </label>
               <select
                 value={placeOfSupply}
                 onChange={(e) => handlePlaceOfSupplyChange(e.target.value)}
@@ -799,14 +885,16 @@ export const InvoiceBuilder: React.FC<InvoiceBuilderProps> = ({
                 <tr className="bg-slate-900 text-white">
                   <th className="py-2.5 px-3 w-8">#</th>
                   <th className="py-2.5 px-3">Description / Catalog Pick</th>
-                  <th className="py-2.5 px-2.5 w-24">HSN/SAC</th>
+                  {showGstUi && <th className="py-2.5 px-2.5 w-24">HSN/SAC</th>}
                   {templateId === 'mewari' && <th className="py-2.5 px-2.5 w-24">Weight</th>}
                   <th className="py-2.5 px-2.5 w-20 text-right">Qty</th>
                   <th className="py-2.5 px-2.5 w-28 text-right">Rate</th>
                   {templateId === 'mewari' && (
                     <th className="py-2.5 px-2.5 w-28 text-right">Manual Amt</th>
                   )}
-                  <th className="py-2.5 px-2.5 w-28 text-right">Taxable</th>
+                  <th className="py-2.5 px-2.5 w-28 text-right">
+                    {showGstUi ? 'Taxable' : 'Amount'}
+                  </th>
                   <th className="py-2.5 px-3 w-12 text-center">Del</th>
                 </tr>
               </thead>
@@ -840,14 +928,16 @@ export const InvoiceBuilder: React.FC<InvoiceBuilderProps> = ({
                           className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5"
                         />
                       </td>
-                      <td className="p-2">
-                        <input
-                          type="text"
-                          value={item.hsnSac || ''}
-                          onChange={(e) => updateItem(item.id, { hsnSac: e.target.value })}
-                          className="w-full rounded-lg border border-slate-300 px-2 py-1.5 font-mono"
-                        />
-                      </td>
+                      {showGstUi && (
+                        <td className="p-2">
+                          <input
+                            type="text"
+                            value={item.hsnSac || ''}
+                            onChange={(e) => updateItem(item.id, { hsnSac: e.target.value })}
+                            className="w-full rounded-lg border border-slate-300 px-2 py-1.5 font-mono"
+                          />
+                        </td>
+                      )}
                       {templateId === 'mewari' && (
                         <td className="p-2">
                           <input
@@ -860,37 +950,31 @@ export const InvoiceBuilder: React.FC<InvoiceBuilderProps> = ({
                         </td>
                       )}
                       <td className="p-2">
-                        <input
-                          type="number"
-                          min={0}
-                          step="0.01"
+                        <NumericInput
+                          mode="decimal"
                           value={item.qty}
-                          onChange={(e) => updateItem(item.id, { qty: Number(e.target.value) })}
+                          onChangeValue={(next) => updateItem(item.id, { qty: next })}
+                          placeholder="Qty"
                           className="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-right font-mono"
                         />
                       </td>
                       <td className="p-2">
-                        <input
-                          type="number"
-                          min={0}
-                          step="0.01"
+                        <NumericInput
+                          mode="decimal"
                           value={item.rate}
-                          onChange={(e) => updateItem(item.id, { rate: Number(e.target.value) })}
+                          onChangeValue={(next) => updateItem(item.id, { rate: next })}
+                          placeholder="0.00"
                           className="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-right font-mono"
                         />
                       </td>
                       {templateId === 'mewari' && (
                         <td className="p-2">
-                          <input
-                            type="number"
-                            min={0}
-                            step="0.01"
-                            value={item.manualAmount ?? ''}
+                          <NumericInput
+                            mode="decimal"
+                            value={item.manualAmount ?? null}
                             placeholder="Auto"
-                            onChange={(e) =>
-                              updateItem(item.id, {
-                                manualAmount: e.target.value === '' ? null : Number(e.target.value),
-                              })
+                            onChangeValue={(next) =>
+                              updateItem(item.id, { manualAmount: next })
                             }
                             className="w-full rounded-lg border border-amber-300 bg-amber-50/40 px-2 py-1.5 text-right font-mono"
                           />
@@ -920,6 +1004,20 @@ export const InvoiceBuilder: React.FC<InvoiceBuilderProps> = ({
         {/* Totals, Discounts, Seal, Payment & Terms */}
         <div className="pt-4 border-t border-slate-100 grid grid-cols-1 lg:grid-cols-12 gap-6">
           <div className="lg:col-span-7 space-y-3.5">
+            {status === 'PARTIAL' && (
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  Amount Received / Advance Paid ({activeBusiness.defaultCurrency})
+                </label>
+                <NumericInput
+                  mode="decimal"
+                  value={amountPaid}
+                  onChangeValue={setAmountPaid}
+                  placeholder="0.00"
+                  className="w-full sm:max-w-xs rounded-xl border border-slate-300 px-3 py-2 font-mono font-bold text-emerald-800"
+                />
+              </div>
+            )}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Invoice Discount</label>
@@ -935,13 +1033,12 @@ export const InvoiceBuilder: React.FC<InvoiceBuilderProps> = ({
               </div>
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Discount Value</label>
-                <input
-                  type="number"
-                  min={0}
-                  step="0.01"
+                <NumericInput
+                  mode="decimal"
                   disabled={invoiceDiscountType === 'NONE'}
                   value={invoiceDiscountValue}
-                  onChange={(e) => setInvoiceDiscountValue(Number(e.target.value))}
+                  onChangeValue={setInvoiceDiscountValue}
+                  placeholder="0.00"
                   className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono"
                 />
               </div>
@@ -971,14 +1068,16 @@ export const InvoiceBuilder: React.FC<InvoiceBuilderProps> = ({
                 />
                 Auto Round-Off to Nearest Rupee
               </label>
-              <label className="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={reverseCharge}
-                  onChange={(e) => setReverseCharge(e.target.checked)}
-                />
-                GST Reverse Charge (RCM)
-              </label>
+              {showGstUi && (
+                <label className="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={reverseCharge}
+                    onChange={(e) => setReverseCharge(e.target.checked)}
+                  />
+                  GST Reverse Charge (RCM)
+                </label>
+              )}
               <label className="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
                 <input
                   type="checkbox"
@@ -1032,9 +1131,11 @@ export const InvoiceBuilder: React.FC<InvoiceBuilderProps> = ({
           <div className="lg:col-span-5 rounded-2xl border border-[#D6E8FF] bg-[#F5F9FF] p-5 space-y-2.5 self-start">
             <div className="flex items-center justify-between border-b border-blue-200/70 pb-2">
               <span className="font-bold text-sm text-[#0F2942]">Live Calculation Summary</span>
-              <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-white border border-blue-200 text-[#2563EB]">
-                {taxType}
-              </span>
+              {showGstUi && (
+                <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-white border border-blue-200 text-[#2563EB]">
+                  {taxType}
+                </span>
+              )}
             </div>
             <div className="flex justify-between text-xs">
               <span className="text-slate-600">Subtotal</span>
@@ -1050,29 +1151,33 @@ export const InvoiceBuilder: React.FC<InvoiceBuilderProps> = ({
                 </span>
               </div>
             )}
-            <div className="flex justify-between text-xs">
-              <span className="text-slate-600">Taxable Value</span>
-              <span className="font-mono font-bold">
-                {formatINR(calc.taxableValue, activeBusiness.defaultCurrency)}
-              </span>
-            </div>
-            {taxType === 'CGST_SGST' && (
+            {showGstUi && (
               <>
                 <div className="flex justify-between text-xs">
-                  <span className="text-slate-600">CGST ({gstRate / 2}%)</span>
-                  <span className="font-mono">{formatINR(calc.cgstTotal)}</span>
+                  <span className="text-slate-600">Taxable Value</span>
+                  <span className="font-mono font-bold">
+                    {formatINR(calc.taxableValue, activeBusiness.defaultCurrency)}
+                  </span>
                 </div>
-                <div className="flex justify-between text-xs">
-                  <span className="text-slate-600">SGST ({gstRate / 2}%)</span>
-                  <span className="font-mono">{formatINR(calc.sgstTotal)}</span>
-                </div>
+                {taxType === 'CGST_SGST' && (
+                  <>
+                    <div className="flex justify-between text-xs">
+                      <span className="text-slate-600">CGST ({gstRate / 2}%)</span>
+                      <span className="font-mono">{formatINR(calc.cgstTotal)}</span>
+                    </div>
+                    <div className="flex justify-between text-xs">
+                      <span className="text-slate-600">SGST ({gstRate / 2}%)</span>
+                      <span className="font-mono">{formatINR(calc.sgstTotal)}</span>
+                    </div>
+                  </>
+                )}
+                {taxType === 'IGST' && (
+                  <div className="flex justify-between text-xs">
+                    <span className="text-slate-600">IGST ({gstRate}%)</span>
+                    <span className="font-mono">{formatINR(calc.igstTotal)}</span>
+                  </div>
+                )}
               </>
-            )}
-            {taxType === 'IGST' && (
-              <div className="flex justify-between text-xs">
-                <span className="text-slate-600">IGST ({gstRate}%)</span>
-                <span className="font-mono">{formatINR(calc.igstTotal)}</span>
-              </div>
             )}
             {calc.roundOff !== 0 && (
               <div className="flex justify-between text-xs">
@@ -1161,10 +1266,12 @@ export const InvoiceBuilder: React.FC<InvoiceBuilderProps> = ({
                   <span className="text-slate-500">Recipient</span>
                   <span className="font-bold text-slate-900">{custName}</span>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-500">Tax Regime</span>
-                  <span className="font-semibold">{taxType} ({gstRate}%)</span>
-                </div>
+                {showGstUi && (
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Tax Regime</span>
+                    <span className="font-semibold">{taxType} ({gstRate}%)</span>
+                  </div>
+                )}
                 <div className="flex justify-between">
                   <span className="text-slate-500">Line Items</span>
                   <span className="font-mono">{items.length} item(s)</span>

@@ -279,6 +279,7 @@ export type DashboardTab =
   | 'invoices'
   | 'quotations'
   | 'customers'
+  | 'partnership'
   | 'products'
   | 'payments'
   | 'reports'

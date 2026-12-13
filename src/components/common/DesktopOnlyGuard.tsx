@@ -44,7 +44,7 @@ export const DesktopOnlyGuard: React.FC<DesktopOnlyGuardProps> = ({ children }) 
                 </span>
               </div>
               <p className="text-[11px] font-medium text-[#64748B]">
-                ChittorTech Enterprise Billing &amp; GST Platform
+                ChittorTech Enterprise Billing &amp; Invoicing Platform
               </p>
             </div>
           </div>
@@ -62,7 +62,7 @@ export const DesktopOnlyGuard: React.FC<DesktopOnlyGuardProps> = ({ children }) 
               Desktop Experience Required
             </h1>
             <p className="text-xs sm:text-sm text-[#64748B] leading-relaxed">
-              This Multi-Business GST Billing &amp; Invoicing Platform is designed and optimized for laptop and desktop computers.
+              This Multi-Business Enterprise Billing &amp; Invoicing Platform is designed and optimized for laptop and desktop computers.
             </p>
             <p className="text-xs sm:text-sm text-[#64748B] leading-relaxed">
               To ensure an accurate invoice drafting experience, A4 print/PDF preview integrity, multi-column financial tables, and secure system usage, please access this application using a device with a minimum screen width of 700 pixels.
