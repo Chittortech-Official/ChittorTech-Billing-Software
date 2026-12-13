@@ -145,7 +145,8 @@ export async function reconcileVisitInvoicesFinancials(
       customerName: existing.customerSnapshot.fullName,
       before: {
         status: existing.status,
-        financialFinalizationStatus: existing.internalFinancials.financialFinalizationStatus,
+        financialFinalizationStatus:
+          existing.internalFinancials.financialFinalizationStatus ?? 'UNKNOWN',
         expectedProfit: existing.internalFinancials.expectedProfit,
         realizedProfit: existing.internalFinancials.realizedProfit,
         sawariyaJiContribution: existing.internalFinancials.sawariyaJiContribution,
