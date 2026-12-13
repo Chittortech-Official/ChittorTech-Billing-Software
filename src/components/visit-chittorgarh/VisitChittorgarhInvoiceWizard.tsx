@@ -415,7 +415,17 @@ export function VisitChittorgarhInvoiceWizard({
           services.some((s) => s.supplierCostAgreed === null || s.supplierCostAgreed === undefined)
         ) {
           errs.billing =
-            'Enter the actual supplier cost for every service (type 0 explicitly only if there is no supplier cost).';
+            'Enter the actual supplier cost or commission for every service (type 0 explicitly only if zero).';
+        } else if (
+          services.some((s) => {
+            if (s.category !== 'restaurant_dining') return false;
+            const comm = (s.details as { restaurantCommission?: number | null })?.restaurantCommission;
+            if (comm === null || comm === undefined) return false;
+            return comm < 0 || toPaise(comm) > toPaise(s.customerUnitRate ?? 0);
+          })
+        ) {
+          errs.billing =
+            'For Restaurant / Dining, commission must be between ₹0 and the total restaurant bill.';
         } else if (calc.finalCustomerBilling <= 0) {
           errs.billing =
             'Final invoice total must be greater than ₹0.00 before issuing a commercial invoice.';

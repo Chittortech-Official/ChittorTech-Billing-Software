@@ -46,6 +46,7 @@ export function sanitizeInvoiceForCustomer(
     services: customerSafe.services.map((s) => {
       const sanitizedDetails = { ...((s.details || {}) as Record<string, unknown>) };
       delete sanitizedDetails.guideName;
+      delete sanitizedDetails.restaurantCommission;
       return {
         ...s,
         supplierCostAgreed: null,

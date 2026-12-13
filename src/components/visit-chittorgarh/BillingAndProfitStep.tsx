@@ -212,6 +212,85 @@ export function BillingAndProfitStep({
     onSupplierCostChange(copy);
   };
 
+  const getRestaurantCommission = (line: VisitChittorgarhServiceLineInput): number | null => {
+    const details = (line.details || {}) as { restaurantCommission?: number | null };
+    if (details.restaurantCommission !== undefined) {
+      return details.restaurantCommission;
+    }
+    if (
+      line.customerUnitRate !== null &&
+      line.customerUnitRate !== undefined &&
+      line.supplierCostAgreed !== null &&
+      line.supplierCostAgreed !== undefined
+    ) {
+      return fromPaise(Math.max(0, toPaise(line.customerUnitRate) - toPaise(line.supplierCostAgreed)));
+    }
+    return null;
+  };
+
+  const handleRestaurantBillChange = (idx: number, nextBill: number | null) => {
+    setSubError('');
+    const copy = [...services];
+    const current = copy[idx];
+    const normalizedBill = nextBill === null ? null : fromPaise(Math.max(0, toPaise(nextBill)));
+    const comm = getRestaurantCommission(current);
+    const hasComm = comm !== null && comm !== undefined && Number.isFinite(comm);
+
+    copy[idx] = {
+      ...current,
+      pricingMode: 'LUMP_SUM',
+      quantity: 1,
+      customerUnitRate: normalizedBill,
+      ...(hasComm
+        ? {
+            supplierCostAgreed:
+              normalizedBill === null
+                ? 0
+                : fromPaise(Math.max(0, toPaise(normalizedBill) - toPaise(comm!))),
+            supplierCostConfirmed: true,
+            supplierCostStatus: 'CONFIRMED',
+          }
+        : {}),
+    };
+    onPricingChange(copy);
+  };
+
+  const handleRestaurantCommissionChange = (idx: number, nextComm: number | null) => {
+    setSubError('');
+    const copy = [...services];
+    const current = copy[idx];
+    const normalizedComm = nextComm === null ? null : fromPaise(Math.max(0, toPaise(nextComm)));
+    const nextDetails = {
+      ...((current.details || {}) as Record<string, unknown>),
+      restaurantCommission: normalizedComm,
+    };
+
+    if (normalizedComm === null || !Number.isFinite(normalizedComm)) {
+      copy[idx] = {
+        ...current,
+        pricingMode: 'LUMP_SUM',
+        quantity: 1,
+        details: nextDetails,
+        supplierCostAgreed: null,
+        supplierCostConfirmed: false,
+        supplierCostStatus: 'PENDING',
+      };
+    } else {
+      const billPaise = toPaise(current.customerUnitRate ?? 0);
+      const commPaise = toPaise(normalizedComm);
+      copy[idx] = {
+        ...current,
+        pricingMode: 'LUMP_SUM',
+        quantity: 1,
+        details: nextDetails,
+        supplierCostAgreed: fromPaise(Math.max(0, billPaise - commPaise)),
+        supplierCostConfirmed: true,
+        supplierCostStatus: 'CONFIRMED',
+      };
+    }
+    onSupplierCostChange(copy);
+  };
+
   const validateCurrentSubStage = (): boolean => {
     setSubError('');
     if (!activeStage) return true;
@@ -246,6 +325,32 @@ export function BillingAndProfitStep({
         ) {
           setSubError('Enter the total amount charged to the customer for tickets.');
           customerRateRef.current?.focus();
+          return false;
+        }
+        return true;
+      }
+      if (line.category === 'restaurant_dining') {
+        if (
+          line.customerUnitRate === null ||
+          line.customerUnitRate === undefined ||
+          line.customerUnitRate < 0 ||
+          (services.length === 1 && line.customerUnitRate <= 0)
+        ) {
+          setSubError('Enter the total restaurant bill amount.');
+          customerRateRef.current?.focus();
+          return false;
+        }
+        const comm = getRestaurantCommission(line);
+        if (comm === null || comm === undefined || comm < 0) {
+          setSubError(
+            'Enter your commission amount (type 0 explicitly only if there is no commission).'
+          );
+          supplierCostRef.current?.focus();
+          return false;
+        }
+        if (toPaise(comm) > toPaise(line.customerUnitRate)) {
+          setSubError('Your commission cannot exceed the total restaurant bill.');
+          supplierCostRef.current?.focus();
           return false;
         }
         return true;
@@ -511,6 +616,36 @@ export function BillingAndProfitStep({
                     />
                   </div>
                 </div>
+              ) : rawLine.category === 'restaurant_dining' ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Total Restaurant Bill (₹)
+                    </label>
+                    <NumericInput
+                      ref={customerRateRef}
+                      mode="decimal"
+                      value={rawLine.customerUnitRate}
+                      onChangeValue={(next) => handleRestaurantBillChange(idx, next)}
+                      placeholder="Total bill shown to customer (₹)"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-mono text-slate-900 focus:border-blue-500 focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-emerald-800 mb-1">
+                      Your Commission Received (₹)
+                    </label>
+                    <NumericInput
+                      ref={supplierCostRef}
+                      mode="decimal"
+                      value={getRestaurantCommission(rawLine)}
+                      onChangeValue={(next) => handleRestaurantCommissionChange(idx, next)}
+                      placeholder="Your commission / profit (₹)"
+                      className="w-full rounded-lg border border-emerald-300 bg-emerald-50/30 px-3 py-2 text-xs font-mono text-slate-900 focus:border-emerald-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                   <div>
@@ -587,7 +722,9 @@ export function BillingAndProfitStep({
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs">
                 <div>
                   <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
-                    Customer Charge
+                    {rawLine.category === 'restaurant_dining'
+                      ? 'Total Bill (Customer)'
+                      : 'Customer Charge'}
                   </span>
                   <span className="text-sm font-extrabold font-mono text-slate-900">
                     {formatINR(calcLine.customerLineTotal)}
@@ -595,7 +732,9 @@ export function BillingAndProfitStep({
                 </div>
                 <div>
                   <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
-                    Actual Supplier Cost (Internal)
+                    {rawLine.category === 'restaurant_dining'
+                      ? 'Restaurant Payout (Internal)'
+                      : 'Actual Supplier Cost (Internal)'}
                   </span>
                   <span className="text-sm font-extrabold font-mono text-rose-700">
                     {hasCost ? formatINR(rawLine.supplierCostAgreed!) : 'Enter amount'}
@@ -603,7 +742,9 @@ export function BillingAndProfitStep({
                 </div>
                 <div>
                   <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
-                    Business Profit (Service)
+                    {rawLine.category === 'restaurant_dining'
+                      ? 'Your Commission (Profit)'
+                      : 'Business Profit (Service)'}
                   </span>
                   <span
                     className={`text-sm font-extrabold font-mono ${
@@ -614,7 +755,11 @@ export function BillingAndProfitStep({
                         : 'text-red-700'
                     }`}
                   >
-                    {lineProfit !== null ? formatINR(lineProfit) : 'Pending cost input'}
+                    {lineProfit !== null
+                      ? formatINR(lineProfit)
+                      : rawLine.category === 'restaurant_dining'
+                      ? 'Pending commission'
+                      : 'Pending cost input'}
                   </span>
                 </div>
               </div>

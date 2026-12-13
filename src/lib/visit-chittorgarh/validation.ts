@@ -180,6 +180,7 @@ export const ACTIVE_TOURISM_SERVICE_CATEGORIES = [
   'taxi_cab',
   'fort_tickets',
   'hotel_accommodation',
+  'restaurant_dining',
 ] as const;
 
 export const LEGACY_TOURISM_SERVICE_CATEGORIES = [
@@ -197,7 +198,7 @@ export const activeServiceLineSchema = z.object({
   category: z.enum(ACTIVE_TOURISM_SERVICE_CATEGORIES, {
     errorMap: () => ({
       message:
-        'Only approved active Visit Chittorgarh services (Tourist Guide, Auto Rickshaw, Taxi / Cab, Chittorgarh Fort Tickets, Hotel / Accommodation) are allowed.',
+        'Only approved active Visit Chittorgarh services (Tourist Guide, Auto Rickshaw, Taxi / Cab, Chittorgarh Fort Tickets, Hotel / Accommodation, Restaurant / Dining) are allowed.',
     }),
   }),
   serviceName: z.string().trim().min(1, 'Service name is required').max(180),
@@ -237,6 +238,7 @@ export const supplierPaymentSchema = z.object({
     'TOURIST_GUIDE',
     'AUTO_DRIVER',
     'HOTEL',
+    'RESTAURANT',
     'TICKET_PROVIDER',
     'OTHER_SUPPLIER',
   ]),

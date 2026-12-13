@@ -22,6 +22,12 @@ function summarizeCustomerSafeDetails(line: CalculatedServiceLine): string {
   if (d.preferredLanguage) parts.push(`Language: ${String(d.preferredLanguage)}`);
   if (d.guideDuration) parts.push(`Duration: ${String(d.guideDuration)}`);
   if (d.hotelName) parts.push(`Hotel: ${String(d.hotelName)}`);
+  if (d.restaurantName) parts.push(`Restaurant: ${String(d.restaurantName)}`);
+  if (d.mealType) parts.push(`Meal: ${String(d.mealType)}`);
+  if (d.numberOfGuests && line.category === 'restaurant_dining') {
+    parts.push(`Guests: ${String(d.numberOfGuests)}`);
+  }
+  if (d.diningDate) parts.push(`Date: ${formatDateDDMMYYYY(String(d.diningDate))}`);
   if (d.roomCategory) parts.push(`Room: ${String(d.roomCategory)}`);
   if (d.numberOfRooms) parts.push(`Rooms: ${String(d.numberOfRooms)}`);
   if (d.numberOfNights) parts.push(`Nights: ${String(d.numberOfNights)}`);
@@ -312,7 +318,10 @@ export function VisitChittorgarhInvoiceTemplate({
                           : line.quantity}
                     </td>
                     <td className="py-2.5 px-3 text-right font-mono text-slate-800 align-top">
-                      {isSimplifiedFortTickets ? '—' : formatINR(line.customerUnitRate)}
+                      {isSimplifiedFortTickets ||
+                      (line.category === 'restaurant_dining' && line.pricingMode === 'LUMP_SUM')
+                        ? '—'
+                        : formatINR(line.customerUnitRate)}
                     </td>
                     <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900 align-top">
                       {formatINR(line.customerLineTotal)}

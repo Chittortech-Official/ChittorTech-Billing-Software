@@ -495,6 +495,7 @@ export function summaryDocToKpiTotals(doc: PartnershipSummaryDoc): PartnershipKp
   return {
     businessId: doc.businessId,
     totalProjects: doc.totalProjectsCount,
+    miscellaneousCount: 0,
     completedProjects: doc.completedProjectsCount,
     provisionalCount: doc.provisionalCount,
     pendingCount: doc.pendingCount,
@@ -504,6 +505,7 @@ export function summaryDocToKpiTotals(doc: PartnershipSummaryDoc): PartnershipKp
     adjustedCount: doc.adjustedCount,
     totalBusinessBilling: fromPaise(doc.totalBillingPaise),
     totalAmountReceived: fromPaise(doc.totalAmountReceivedPaise),
+    totalMiscellaneousIncome: 0,
     totalSupplierCosts: fromPaise(doc.totalSupplierCostsPaise),
     totalBusinessExpenses: fromPaise(doc.totalAdditionalExpensesPaise),
     totalAttributableExpenses: fromPaise(doc.totalExpensesPaise),
@@ -545,6 +547,7 @@ export function combineKpiTotals(
   return {
     businessId: 'consolidated',
     totalProjects: a.totalProjects + b.totalProjects,
+    miscellaneousCount: (a.miscellaneousCount || 0) + (b.miscellaneousCount || 0),
     completedProjects: a.completedProjects + b.completedProjects,
     provisionalCount: a.provisionalCount + b.provisionalCount,
     pendingCount: a.pendingCount + b.pendingCount,
@@ -554,6 +557,9 @@ export function combineKpiTotals(
     adjustedCount: a.adjustedCount + b.adjustedCount,
     totalBusinessBilling: fromPaise(toPaise(a.totalBusinessBilling) + toPaise(b.totalBusinessBilling)),
     totalAmountReceived: fromPaise(toPaise(a.totalAmountReceived) + toPaise(b.totalAmountReceived)),
+    totalMiscellaneousIncome: fromPaise(
+      toPaise(a.totalMiscellaneousIncome ?? 0) + toPaise(b.totalMiscellaneousIncome ?? 0)
+    ),
     totalSupplierCosts: fromPaise(toPaise(a.totalSupplierCosts) + toPaise(b.totalSupplierCosts)),
     totalBusinessExpenses: fromPaise(toPaise(a.totalBusinessExpenses) + toPaise(b.totalBusinessExpenses)),
     totalAttributableExpenses: fromPaise(

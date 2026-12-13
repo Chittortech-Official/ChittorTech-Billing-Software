@@ -58,6 +58,14 @@ export const TOURISM_SERVICE_CATALOG: TourismServiceDefinition<ActiveTourismServ
     supplierRoleLabel: 'Hotel Payment',
     defaultUnitLabel: 'Room Nights',
   },
+  {
+    id: 'restaurant_dining',
+    name: 'Restaurant / Dining',
+    shortDesc: 'Group meals, traditional Mewari dining, buffet & cafe stops',
+    supplierRole: 'RESTAURANT',
+    supplierRoleLabel: 'Restaurant Payment',
+    defaultUnitLabel: 'Meal / Group',
+  },
 ];
 
 /** Historical service metadata preserved strictly for backward-compatible rendering of legacy invoices. */

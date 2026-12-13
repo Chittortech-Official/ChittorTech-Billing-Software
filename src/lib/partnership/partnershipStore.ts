@@ -219,9 +219,18 @@ export async function getPartnershipSummary(
         ctAcc = applyContributionSummaryDelta(ctAcc, null, rec);
       }
     }
+    const miscTotals = summaryDocToKpiTotals(miscAcc);
     return {
       ct: summaryDocToKpiTotals(ctAcc),
-      misc: { ...summaryDocToKpiTotals(miscAcc), businessId: 'miscellaneous' },
+      misc: {
+        ...miscTotals,
+        businessId: 'miscellaneous',
+        totalProjects: 0,
+        miscellaneousCount: miscTotals.totalProjects,
+        totalBusinessBilling: 0,
+        totalAmountReceived: 0,
+        totalMiscellaneousIncome: miscTotals.totalAmountReceived,
+      },
     };
   };
 
@@ -238,6 +247,11 @@ export async function getPartnershipSummary(
       miscKpi = {
         ...summaryDocToKpiTotals(createEmptySummaryDoc('chittortech', includeTest)),
         businessId: 'miscellaneous',
+        totalProjects: 0,
+        miscellaneousCount: 0,
+        totalBusinessBilling: 0,
+        totalAmountReceived: 0,
+        totalMiscellaneousIncome: 0,
       };
     } else {
       const ctRes = await fetchAllFilteredFromAdapter(adapters.chittortech, 'contributions', {
@@ -1605,9 +1619,15 @@ export async function buildPartnershipStatementData(
 
   const vcKpi = summaryDocToKpiTotals(vcAcc);
   const ctKpi = summaryDocToKpiTotals(ctAcc);
+  const miscRaw = summaryDocToKpiTotals(miscAcc);
   const miscKpi: PartnershipKpiTotals = {
-    ...summaryDocToKpiTotals(miscAcc),
+    ...miscRaw,
     businessId: 'miscellaneous',
+    totalProjects: 0,
+    miscellaneousCount: miscRaw.totalProjects,
+    totalBusinessBilling: 0,
+    totalAmountReceived: 0,
+    totalMiscellaneousIncome: miscRaw.totalAmountReceived,
   };
   const totals =
     scope === 'visit_chittorgarh'

@@ -250,6 +250,7 @@ export interface PartnershipSummaryDoc {
 export interface PartnershipKpiTotals {
   businessId: PartnershipScope;
   totalProjects: number;
+  miscellaneousCount?: number;
   completedProjects: number;
   provisionalCount: number;
   pendingCount: number;
@@ -259,6 +260,7 @@ export interface PartnershipKpiTotals {
   adjustedCount: number;
   totalBusinessBilling: number;
   totalAmountReceived: number;
+  totalMiscellaneousIncome?: number;
   totalSupplierCosts: number;
   totalBusinessExpenses: number;
   totalAttributableExpenses: number;

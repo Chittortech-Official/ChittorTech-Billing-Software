@@ -308,33 +308,61 @@ export const SawariyaJiPartnershipView: React.FC = () => {
 
   const totals = summaryData?.totals;
 
+  const miscIncome = totals?.totalMiscellaneousIncome ?? 0;
+
   const dashboardCards = [
+    scope === 'miscellaneous'
+      ? {
+          label: 'Total Miscellaneous / Tips',
+          value: totals ? String(totals.miscellaneousCount ?? 0) : '—',
+          sub: 'Non-project tips & extra receipts (5%)',
+          tone: 'text-[#0F172A]',
+        }
+      : {
+          label: 'Total Projects / Tourism Bookings',
+          value: totals ? String(totals.totalProjects) : '—',
+          sub: totals
+            ? (totals.miscellaneousCount ?? 0) > 0
+              ? `${totals.totalProjects} Projects/Bookings • + ${totals.miscellaneousCount} Misc/Tip`
+              : totals.exceptionalContributionCount > 0
+              ? `${totals.standardContributionCount} Std (5%) • ${totals.exceptionalContributionCount} Exceptional`
+              : `${totals.standardContributionCount} Std (5%)`
+            : 'Loading...',
+          tone: 'text-[#0F172A]',
+        },
     {
-      label: 'Total Projects / Tourism Bookings',
-      value: totals ? String(totals.totalProjects) : '—',
-      sub: totals
-        ? totals.exceptionalContributionCount > 0
-          ? `${totals.standardContributionCount} Std (5%) • ${totals.exceptionalContributionCount} Exceptional`
-          : `${totals.standardContributionCount} Std (5%)`
-        : 'Loading...',
+      label: scope === 'miscellaneous' ? 'Total Tips / Other Receipts' : 'Total Business Billing',
+      value: totals
+        ? formatINR(scope === 'miscellaneous' ? miscIncome : totals.totalBusinessBilling)
+        : '—',
+      sub:
+        scope === 'miscellaneous'
+          ? 'Tips, gifts & outside receipts (not billing)'
+          : scope === 'consolidated' && miscIncome > 0
+          ? 'Excludes Tips / Misc receipts'
+          : 'Billed customer value',
       tone: 'text-[#0F172A]',
     },
     {
-      label: 'Total Business Billing',
-      value: totals ? formatINR(totals.totalBusinessBilling) : '—',
-      sub: 'Billed customer value',
-      tone: 'text-[#0F172A]',
-    },
-    {
-      label: 'Total Amount Received',
-      value: totals ? formatINR(totals.totalAmountReceived) : '—',
-      sub: 'Realized UPI / Cash / Bank receipts',
+      label: scope === 'miscellaneous' ? 'Tips / Misc Received' : 'Total Amount Received',
+      value: totals
+        ? formatINR(scope === 'miscellaneous' ? miscIncome : totals.totalAmountReceived)
+        : '—',
+      sub:
+        scope === 'miscellaneous'
+          ? 'Actual cash / UPI tips & receipts'
+          : scope === 'consolidated' && miscIncome > 0
+          ? `Customer receipts (+ ${formatINR(miscIncome)} Tips/Misc)`
+          : 'Realized UPI / Cash / Bank receipts',
       tone: 'text-[#2563EB]',
     },
     {
-      label: 'Total Supplier Costs',
+      label: scope === 'miscellaneous' ? 'Direct Expenses (If Any)' : 'Total Supplier Costs',
       value: totals ? formatINR(totals.totalSupplierCosts) : '—',
-      sub: 'Taxis, guides, hotels & direct vendors',
+      sub:
+        scope === 'miscellaneous'
+          ? 'Optional deductions before 5% share'
+          : 'Taxis, guides, hotels & direct vendors',
       tone: 'text-rose-700',
     },
     {
@@ -344,9 +372,14 @@ export const SawariyaJiPartnershipView: React.FC = () => {
       tone: 'text-rose-700',
     },
     {
-      label: 'Total Net Business Profit',
+      label: scope === 'miscellaneous' ? 'Net Tips / Misc Income' : 'Total Net Business Profit',
       value: totals ? formatINR(totals.totalNetProfit) : '—',
-      sub: 'Agreed Billing − Total Actual Costs',
+      sub:
+        scope === 'miscellaneous'
+          ? 'Receipts − Any Direct Expense'
+          : scope === 'consolidated' && miscIncome > 0
+          ? `Incl. ${formatINR(summaryData?.byBusiness.miscellaneous?.totalNetProfit ?? 0)} Net Tips/Misc`
+          : 'Agreed Billing − Total Actual Costs',
       tone: totals && totals.totalNetProfit < 0 ? 'text-rose-700' : 'text-emerald-700',
     },
     {
@@ -567,7 +600,11 @@ export const SawariyaJiPartnershipView: React.FC = () => {
         <div className="border-b border-[#E2E8F0] bg-[#F8FAFC] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-1.5">
             {[
-              { id: 'projects', label: 'Project & Work Register', icon: Briefcase },
+              {
+                id: 'projects',
+                label: scope === 'miscellaneous' ? 'Tips & Misc Register' : 'Project & Work Register',
+                icon: Briefcase,
+              },
               { id: 'contributions', label: 'Payment Register', icon: Wallet },
             ].map((tab) => {
               const Icon = tab.icon;
@@ -741,11 +778,21 @@ export const SawariyaJiPartnershipView: React.FC = () => {
                 <table className="w-full min-w-[1220px] text-left border-collapse text-xs">
                   <thead>
                     <tr className="bg-slate-900 text-slate-100">
-                      <th className="py-2.5 px-3 border-r border-slate-700">Ref / Invoice</th>
-                      <th className="py-2.5 px-3 border-r border-slate-700">Entity &amp; Origin</th>
-                      <th className="py-2.5 px-3 border-r border-slate-700">Customer &amp; Booking</th>
-                      <th className="py-2.5 px-3 border-r border-slate-700">Visit Date</th>
-                      <th className="py-2.5 px-3 border-r border-slate-700 text-right">Billing</th>
+                      <th className="py-2.5 px-3 border-r border-slate-700">
+                        {scope === 'miscellaneous' ? 'Ref / Entry' : 'Ref / Invoice'}
+                      </th>
+                      <th className="py-2.5 px-3 border-r border-slate-700">
+                        {scope === 'miscellaneous' ? 'Source Type' : 'Entity & Origin'}
+                      </th>
+                      <th className="py-2.5 px-3 border-r border-slate-700">
+                        {scope === 'miscellaneous' ? 'From & Description' : 'Customer & Booking'}
+                      </th>
+                      <th className="py-2.5 px-3 border-r border-slate-700">
+                        {scope === 'miscellaneous' ? 'Receipt Date' : 'Visit Date'}
+                      </th>
+                      <th className="py-2.5 px-3 border-r border-slate-700 text-right">
+                        {scope === 'miscellaneous' ? 'Gross Amount' : 'Billing'}
+                      </th>
                       <th className="py-2.5 px-3 border-r border-slate-700 text-right">Received</th>
                       <th className="py-2.5 px-3 border-r border-slate-700 text-right">Costs + Exp.</th>
                       <th className="py-2.5 px-3 border-r border-slate-700 text-right">Net Profit</th>

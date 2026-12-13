@@ -10,6 +10,7 @@ import type {
   AutoRickshawDetails,
   FortTicketsDetails,
   HotelAccommodationDetails,
+  RestaurantDiningDetails,
   TaxiCabDetails,
   TouristGuideDetails,
   VisitChittorgarhServiceLineInput,
@@ -340,6 +341,44 @@ export function DynamicServiceDetails({
         );
       }
 
+      case 'restaurant_dining': {
+        const d = line.details as RestaurantDiningDetails;
+        return (
+          <>
+            <FieldInput
+              label="Restaurant Name"
+              value={d.restaurantName || ''}
+              onChange={(v) => updateDetails({ restaurantName: v })}
+              placeholder="e.g. Barbarik Restaurant"
+            />
+            <FieldInput
+              label="Meal / Dining Type"
+              value={d.mealType || ''}
+              onChange={(v) => updateDetails({ mealType: v })}
+              placeholder="Lunch / Dinner / Breakfast / Group Buffet"
+            />
+            <IntegerFieldInput
+              label="Number of Guests"
+              value={d.numberOfGuests ?? null}
+              onChange={(v) => updateDetails({ numberOfGuests: v })}
+              placeholder="e.g. 45"
+            />
+            <FieldInput
+              label="Dining Date"
+              type="date"
+              value={d.diningDate || ''}
+              onChange={(v) => updateDetails({ diningDate: v })}
+            />
+            <FieldInput
+              label="Remarks"
+              value={d.remarks || ''}
+              onChange={(v) => updateDetails({ remarks: v })}
+              placeholder="Special Mewari Thali / Veg Buffet notes"
+            />
+          </>
+        );
+      }
+
       default: {
         return (
           <div className="sm:col-span-2 rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-900">
@@ -389,7 +428,7 @@ export function DynamicServiceDetails({
             label="Provider / Supplier Name (Optional — Internal)"
             value={line.supplierName || ''}
             onChange={(v) => onChange({ ...line, supplierName: v })}
-            placeholder="Driver / Vendor / Hotel Contact (Never printed on PDF)"
+            placeholder="Driver / Vendor / Hotel / Restaurant Contact (Never printed on PDF)"
           />
         )}
       </div>

@@ -9,6 +9,7 @@ import {
   Landmark,
   Plus,
   UserCheck,
+  UtensilsCrossed,
 } from 'lucide-react';
 import {
   SERVICE_CATEGORY_MAP,
@@ -30,6 +31,7 @@ const ACTIVE_CATEGORY_ICONS: Record<
   taxi_cab: Car,
   fort_tickets: Landmark,
   hotel_accommodation: Building2,
+  restaurant_dining: UtensilsCrossed,
 };
 
 function getCategoryIcon(catId: TourismServiceCategoryId) {
@@ -45,11 +47,12 @@ interface ServiceSelectionStepProps {
 function createServiceLine(catId: TourismServiceCategoryId): VisitChittorgarhServiceLineInput {
   const meta = SERVICE_CATEGORY_MAP[catId];
   const isFortTickets = catId === 'fort_tickets';
+  const isRestaurant = catId === 'restaurant_dining';
   return {
     id: `svc_${crypto.randomUUID().slice(0, 10)}`,
     category: catId,
     serviceName: meta?.name || 'Tourism Service',
-    pricingMode: isFortTickets ? 'LUMP_SUM' : 'PER_UNIT',
+    pricingMode: isFortTickets || isRestaurant ? 'LUMP_SUM' : 'PER_UNIT',
     quantity: isFortTickets ? null : 1,
     customerUnitRate: null,
     supplierCostAgreed: null,
@@ -160,18 +163,12 @@ export function ServiceSelectionStep({
           </span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
-          {TOURISM_SERVICE_CATALOG.map((cat, idx) => {
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {TOURISM_SERVICE_CATALOG.map((cat) => {
             const Icon = getCategoryIcon(cat.id);
             const count = countByCategory(cat.id);
             const selected = count > 0;
             const isCurrentlyFocused = activeLine?.category === cat.id;
-            const spanClasses =
-              idx < 3
-                ? 'lg:col-span-2'
-                : idx === 4
-                ? 'sm:col-span-2 lg:col-span-3'
-                : 'lg:col-span-3';
 
             return (
               <div
@@ -186,7 +183,7 @@ export function ServiceSelectionStep({
                     handleCardClick(cat.id);
                   }
                 }}
-                className={`group relative rounded-xl border p-3.5 cursor-pointer transition-all text-left select-none ${spanClasses} ${
+                className={`group relative rounded-xl border p-3.5 cursor-pointer transition-all text-left select-none ${
                   isCurrentlyFocused
                     ? 'border-blue-600 bg-blue-50/80 ring-1 ring-blue-500 shadow-xs'
                     : selected

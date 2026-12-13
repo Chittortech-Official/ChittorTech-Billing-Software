@@ -3,7 +3,8 @@ export type ActiveTourismServiceCategoryId =
   | 'auto_rickshaw'
   | 'taxi_cab'
   | 'fort_tickets'
-  | 'hotel_accommodation';
+  | 'hotel_accommodation'
+  | 'restaurant_dining';
 
 /** Preserved solely for reading/rendering historical Firestore invoice records. */
 export type LegacyTourismServiceCategoryId =
@@ -34,6 +35,7 @@ export type SupplierRoleType =
   | 'TOURIST_GUIDE'
   | 'AUTO_DRIVER'
   | 'HOTEL'
+  | 'RESTAURANT'
   | 'TICKET_PROVIDER'
   | 'OTHER_SUPPLIER';
 
@@ -145,6 +147,15 @@ export interface HotelAccommodationDetails {
   remarks?: string;
 }
 
+export interface RestaurantDiningDetails {
+  restaurantName?: string;
+  mealType?: string;
+  numberOfGuests?: number | null;
+  diningDate?: string;
+  restaurantCommission?: number | null;
+  remarks?: string;
+}
+
 export interface PickupDropDetails {
   transferType?: string;
   pickupLocation?: string;
@@ -186,6 +197,7 @@ export type ServiceCategoryDetails =
   | TaxiCabDetails
   | FortTicketsDetails
   | HotelAccommodationDetails
+  | RestaurantDiningDetails
   | PickupDropDetails
   | TourPackageDetails
   | SoundLightTicketsDetails
