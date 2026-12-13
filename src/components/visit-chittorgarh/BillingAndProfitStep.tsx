@@ -109,6 +109,7 @@ export function BillingAndProfitStep({
   );
 
   const stageCardRef = useRef<HTMLDivElement>(null);
+  const ticketCountRef = useRef<HTMLInputElement>(null);
   const customerRateRef = useRef<HTMLInputElement>(null);
   const supplierCostRef = useRef<HTMLInputElement>(null);
   const addExpRef = useRef<HTMLInputElement>(null);
@@ -124,6 +125,17 @@ export function BillingAndProfitStep({
 
     const focusPrimary = () => {
       if (activeStage?.kind === 'service') {
+        const line = services[activeStage.idx];
+        if (line?.category === 'fort_tickets') {
+          const ticketCount =
+            (line.details as { numberOfTickets?: number | null })?.numberOfTickets ?? line.quantity;
+          if (!ticketCount || ticketCount < 1) {
+            ticketCountRef.current?.focus();
+          } else {
+            supplierCostRef.current?.focus();
+          }
+          return;
+        }
         customerRateRef.current?.focus();
       } else if (activeStage?.kind === 'extras_and_completion') {
         addExpRef.current?.focus();
@@ -206,6 +218,38 @@ export function BillingAndProfitStep({
     if (activeStage.kind === 'service') {
       const line = services[activeStage.idx];
       if (!line) return false;
+      if (line.category === 'fort_tickets') {
+        const ticketCount =
+          (line.details as { numberOfTickets?: number | null })?.numberOfTickets ?? line.quantity;
+        if (
+          ticketCount === null ||
+          ticketCount === undefined ||
+          !Number.isInteger(ticketCount) ||
+          ticketCount < 1
+        ) {
+          setSubError('Enter the total number of tickets (at least 1).');
+          ticketCountRef.current?.focus();
+          return false;
+        }
+        if (line.supplierCostAgreed === null || line.supplierCostAgreed === undefined) {
+          setSubError(
+            'Enter the total ticket purchase cost (type 0 explicitly only if there is no ticket purchase cost).'
+          );
+          supplierCostRef.current?.focus();
+          return false;
+        }
+        if (
+          line.customerUnitRate === null ||
+          line.customerUnitRate === undefined ||
+          line.customerUnitRate < 0 ||
+          (services.length === 1 && line.customerUnitRate <= 0)
+        ) {
+          setSubError('Enter the total amount charged to the customer for tickets.');
+          customerRateRef.current?.focus();
+          return false;
+        }
+        return true;
+      }
       if (
         line.pricingMode !== 'LUMP_SUM' &&
         (line.quantity === null || line.quantity === undefined || !Number.isInteger(line.quantity) || line.quantity < 1)
@@ -249,9 +293,21 @@ export function BillingAndProfitStep({
     e.preventDefault();
     e.stopPropagation();
 
-    if (activeStage?.kind === 'service' && target === customerRateRef.current) {
-      supplierCostRef.current?.focus();
-      return;
+    if (activeStage?.kind === 'service') {
+      const line = services[activeStage.idx];
+      if (line?.category === 'fort_tickets') {
+        if (target === ticketCountRef.current) {
+          supplierCostRef.current?.focus();
+          return;
+        }
+        if (target === supplierCostRef.current) {
+          customerRateRef.current?.focus();
+          return;
+        }
+      } else if (target === customerRateRef.current) {
+        supplierCostRef.current?.focus();
+        return;
+      }
     }
 
     if (safeSubIdx < stages.length - 1) {
@@ -305,7 +361,16 @@ export function BillingAndProfitStep({
                 cost !== null && cost !== undefined
                   ? fromPaise(toPaise(charge) - toPaise(cost))
                   : null;
-              pillText = `${cLine?.serviceName}: Bill ${formatINR(charge)} • Cost ${
+              const fortTicketCount =
+                sLine?.category === 'fort_tickets'
+                  ? (sLine.details as { numberOfTickets?: number | null })?.numberOfTickets ??
+                    sLine.quantity
+                  : null;
+              pillText = `${
+                sLine?.category === 'fort_tickets' && fortTicketCount
+                  ? `${cLine?.serviceName} (${fortTicketCount} Tickets)`
+                  : cLine?.serviceName
+              }: Bill ${formatINR(charge)} • Cost ${
                 cost !== null && cost !== undefined ? formatINR(cost) : 'Pending'
               }${profit !== null ? ` • Profit ${formatINR(profit)}` : ''}`;
             } else if (st.kind === 'extras_and_completion') {
@@ -383,75 +448,140 @@ export function BillingAndProfitStep({
               </div>
 
               {/* Combined Customer Charge + Actual Supplier Cost Inputs */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Pricing Mode
-                  </label>
-                  <select
-                    value={rawLine.pricingMode}
-                    onChange={(e) =>
-                      updateCustomerFields(idx, {
-                        pricingMode: e.target.value as 'PER_UNIT' | 'LUMP_SUM',
-                      })
-                    }
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-500 focus:outline-none"
-                  >
-                    <option value="PER_UNIT">Per Unit</option>
-                    <option value="LUMP_SUM">Lump Sum</option>
-                  </select>
-                </div>
+              {rawLine.category === 'fort_tickets' ? (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Total Number of Tickets
+                    </label>
+                    <NumericInput
+                      ref={ticketCountRef}
+                      mode="integer"
+                      value={
+                        (rawLine.details as { numberOfTickets?: number | null })?.numberOfTickets ??
+                        rawLine.quantity ??
+                        null
+                      }
+                      onChangeValue={(next) =>
+                        updateCustomerFields(idx, {
+                          pricingMode: 'LUMP_SUM',
+                          quantity: next,
+                          details: {
+                            ...((rawLine.details || {}) as Record<string, unknown>),
+                            numberOfTickets: next,
+                          },
+                        })
+                      }
+                      placeholder="e.g. 4"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-mono text-slate-900 focus:border-blue-500 focus:outline-none"
+                    />
+                  </div>
 
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Quantity
-                  </label>
-                  <NumericInput
-                    mode="integer"
-                    disabled={rawLine.pricingMode === 'LUMP_SUM'}
-                    value={rawLine.pricingMode === 'LUMP_SUM' ? 1 : rawLine.quantity}
-                    onChangeValue={(next) =>
-                      updateCustomerFields(idx, { quantity: next })
-                    }
-                    placeholder="Qty"
-                    className="w-full rounded-lg border border-slate-300 bg-white disabled:bg-slate-100 px-3 py-2 text-xs font-mono text-slate-900 focus:border-blue-500 focus:outline-none"
-                  />
-                </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-amber-900 mb-1">
+                      Total Ticket Purchase Cost (₹)
+                    </label>
+                    <NumericInput
+                      ref={supplierCostRef}
+                      mode="decimal"
+                      value={rawLine.supplierCostAgreed}
+                      onChangeValue={(next) => handleSupplierCostInput(idx, next)}
+                      placeholder="Actual total paid (0 if free)"
+                      className="w-full rounded-lg border border-amber-300 bg-amber-50/30 px-3 py-2 text-xs font-mono text-slate-900 focus:border-amber-500 focus:outline-none"
+                    />
+                  </div>
 
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    {rawLine.pricingMode === 'LUMP_SUM'
-                      ? 'Customer Charge (₹)'
-                      : 'Customer Unit Rate (₹)'}
-                  </label>
-                  <NumericInput
-                    ref={customerRateRef}
-                    mode="decimal"
-                    value={rawLine.customerUnitRate}
-                    onChangeValue={(next) =>
-                      updateCustomerFields(idx, {
-                        customerUnitRate: next === null ? null : fromPaise(Math.max(0, toPaise(next))),
-                      })
-                    }
-                    placeholder="Enter charge (₹)"
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-mono text-slate-900 focus:border-blue-500 focus:outline-none"
-                  />
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Total Amount Charged to Customer (₹)
+                    </label>
+                    <NumericInput
+                      ref={customerRateRef}
+                      mode="decimal"
+                      value={rawLine.customerUnitRate}
+                      onChangeValue={(next) =>
+                        updateCustomerFields(idx, {
+                          pricingMode: 'LUMP_SUM',
+                          customerUnitRate:
+                            next === null ? null : fromPaise(Math.max(0, toPaise(next))),
+                        })
+                      }
+                      placeholder="Total customer charge (₹)"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-mono text-slate-900 focus:border-blue-500 focus:outline-none"
+                    />
+                  </div>
                 </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Pricing Mode
+                    </label>
+                    <select
+                      value={rawLine.pricingMode}
+                      onChange={(e) =>
+                        updateCustomerFields(idx, {
+                          pricingMode: e.target.value as 'PER_UNIT' | 'LUMP_SUM',
+                        })
+                      }
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-500 focus:outline-none"
+                    >
+                      <option value="PER_UNIT">Per Unit</option>
+                      <option value="LUMP_SUM">Lump Sum</option>
+                    </select>
+                  </div>
 
-                <div>
-                  <label className="block text-xs font-semibold text-amber-900 mb-1">
-                    Actual Supplier Cost (₹)
-                  </label>
-                  <NumericInput
-                    ref={supplierCostRef}
-                    mode="decimal"
-                    value={rawLine.supplierCostAgreed}
-                    onChangeValue={(next) => handleSupplierCostInput(idx, next)}
-                    placeholder="Enter cost (0 if free)"
-                    className="w-full rounded-lg border border-amber-300 bg-amber-50/30 px-3 py-2 text-xs font-mono text-slate-900 focus:border-amber-500 focus:outline-none"
-                  />
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Quantity
+                    </label>
+                    <NumericInput
+                      mode="integer"
+                      disabled={rawLine.pricingMode === 'LUMP_SUM'}
+                      value={rawLine.pricingMode === 'LUMP_SUM' ? 1 : rawLine.quantity}
+                      onChangeValue={(next) =>
+                        updateCustomerFields(idx, { quantity: next })
+                      }
+                      placeholder="Qty"
+                      className="w-full rounded-lg border border-slate-300 bg-white disabled:bg-slate-100 px-3 py-2 text-xs font-mono text-slate-900 focus:border-blue-500 focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      {rawLine.pricingMode === 'LUMP_SUM'
+                        ? 'Customer Charge (₹)'
+                        : 'Customer Unit Rate (₹)'}
+                    </label>
+                    <NumericInput
+                      ref={customerRateRef}
+                      mode="decimal"
+                      value={rawLine.customerUnitRate}
+                      onChangeValue={(next) =>
+                        updateCustomerFields(idx, {
+                          customerUnitRate: next === null ? null : fromPaise(Math.max(0, toPaise(next))),
+                        })
+                      }
+                      placeholder="Enter charge (₹)"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-mono text-slate-900 focus:border-blue-500 focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-amber-900 mb-1">
+                      Actual Supplier Cost (₹)
+                    </label>
+                    <NumericInput
+                      ref={supplierCostRef}
+                      mode="decimal"
+                      value={rawLine.supplierCostAgreed}
+                      onChangeValue={(next) => handleSupplierCostInput(idx, next)}
+                      placeholder="Enter cost (0 if free)"
+                      className="w-full rounded-lg border border-amber-300 bg-amber-50/30 px-3 py-2 text-xs font-mono text-slate-900 focus:border-amber-500 focus:outline-none"
+                    />
+                  </div>
                 </div>
-              </div>
+              )}
 
               {/* Compact Service Profit Strip */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs">

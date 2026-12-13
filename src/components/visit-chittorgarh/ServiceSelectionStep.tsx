@@ -44,12 +44,13 @@ interface ServiceSelectionStepProps {
 
 function createServiceLine(catId: TourismServiceCategoryId): VisitChittorgarhServiceLineInput {
   const meta = SERVICE_CATEGORY_MAP[catId];
+  const isFortTickets = catId === 'fort_tickets';
   return {
     id: `svc_${crypto.randomUUID().slice(0, 10)}`,
     category: catId,
     serviceName: meta?.name || 'Tourism Service',
-    pricingMode: 'PER_UNIT',
-    quantity: 1,
+    pricingMode: isFortTickets ? 'LUMP_SUM' : 'PER_UNIT',
+    quantity: isFortTickets ? null : 1,
     customerUnitRate: null,
     supplierCostAgreed: null,
     supplierCostConfirmed: false,

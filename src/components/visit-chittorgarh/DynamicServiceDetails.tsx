@@ -251,8 +251,17 @@ export function DynamicServiceDetails({
             />
             <IntegerFieldInput
               label="Number of Tickets"
-              value={d.numberOfTickets ?? null}
-              onChange={(v) => updateDetails({ numberOfTickets: v })}
+              value={d.numberOfTickets ?? line.quantity ?? null}
+              onChange={(v) =>
+                onChange({
+                  ...line,
+                  quantity: v,
+                  details: {
+                    ...((line.details || {}) as Record<string, unknown>),
+                    numberOfTickets: v,
+                  },
+                })
+              }
               placeholder="e.g. 4"
             />
             <FieldInput

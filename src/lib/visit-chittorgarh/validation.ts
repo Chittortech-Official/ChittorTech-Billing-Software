@@ -338,6 +338,19 @@ export const visitInvoiceSaveSchema = z
               'Retired service categories cannot be used on new invoices. Use only approved active Visit Chittorgarh services.',
           });
         }
+        if (line.category === 'fort_tickets') {
+          line.pricingMode = 'LUMP_SUM';
+          const detailTickets = (line.details as { numberOfTickets?: number | null })?.numberOfTickets;
+          const resolvedCount =
+            typeof detailTickets === 'number' && Number.isInteger(detailTickets) && detailTickets >= 1
+              ? detailTickets
+              : line.quantity;
+          line.quantity = resolvedCount;
+          line.details = {
+            ...(line.details || {}),
+            numberOfTickets: resolvedCount,
+          };
+        }
       });
     }
   });

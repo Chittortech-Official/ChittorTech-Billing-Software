@@ -387,13 +387,24 @@ export function VisitChittorgarhInvoiceWizard({
         if (services.some((s) => !s.serviceName.trim())) {
           errs.billing = 'Every selected service must have a display name.';
         } else if (
-          services.some(
-            (s) =>
+          services.some((s) => {
+            if (s.category === 'fort_tickets') {
+              const ticketCount =
+                (s.details as { numberOfTickets?: number | null })?.numberOfTickets ?? s.quantity;
+              return (
+                ticketCount === null ||
+                ticketCount === undefined ||
+                !Number.isInteger(ticketCount) ||
+                ticketCount < 1
+              );
+            }
+            return (
               s.pricingMode !== 'LUMP_SUM' &&
               (s.quantity === null || s.quantity === undefined || !Number.isInteger(s.quantity) || s.quantity < 1)
-          )
+            );
+          })
         ) {
-          errs.billing = 'Enter a valid whole number quantity (at least 1) for every service.';
+          errs.billing = 'Enter a valid whole number quantity or ticket count (at least 1) for every service.';
         } else if (
           services.some(
             (s) => s.customerUnitRate === null || s.customerUnitRate === undefined || s.customerUnitRate < 0
@@ -532,15 +543,43 @@ export function VisitChittorgarhInvoiceWizard({
       }
       setActiveStageIndex(INVOICE_GENERATION_STAGES.length - 1);
 
-      const normalizedServices = services.map((s) => ({
-        ...s,
-        quantity: s.pricingMode === 'LUMP_SUM' ? 1 : Math.max(1, Math.floor(s.quantity ?? 1)),
-        customerUnitRate: fromPaise(Math.max(0, toPaise(s.customerUnitRate ?? 0))),
-        supplierCostAgreed:
-          s.supplierCostAgreed === null || s.supplierCostAgreed === undefined
-            ? null
-            : fromPaise(Math.max(0, toPaise(s.supplierCostAgreed))),
-      }));
+      const normalizedServices = services.map((s) => {
+        if (s.category === 'fort_tickets') {
+          const ticketCount = Math.max(
+            1,
+            Math.floor(
+              Number(
+                (s.details as { numberOfTickets?: number | null })?.numberOfTickets ??
+                  s.quantity ??
+                  1
+              )
+            )
+          );
+          return {
+            ...s,
+            pricingMode: 'LUMP_SUM' as const,
+            quantity: ticketCount,
+            customerUnitRate: fromPaise(Math.max(0, toPaise(s.customerUnitRate ?? 0))),
+            supplierCostAgreed:
+              s.supplierCostAgreed === null || s.supplierCostAgreed === undefined
+                ? null
+                : fromPaise(Math.max(0, toPaise(s.supplierCostAgreed))),
+            details: {
+              ...((s.details || {}) as Record<string, unknown>),
+              numberOfTickets: ticketCount,
+            },
+          };
+        }
+        return {
+          ...s,
+          quantity: s.pricingMode === 'LUMP_SUM' ? 1 : Math.max(1, Math.floor(s.quantity ?? 1)),
+          customerUnitRate: fromPaise(Math.max(0, toPaise(s.customerUnitRate ?? 0))),
+          supplierCostAgreed:
+            s.supplierCostAgreed === null || s.supplierCostAgreed === undefined
+              ? null
+              : fromPaise(Math.max(0, toPaise(s.supplierCostAgreed))),
+        };
+      });
 
       const normalizedCustomerPayment = {
         ...customerPayment,

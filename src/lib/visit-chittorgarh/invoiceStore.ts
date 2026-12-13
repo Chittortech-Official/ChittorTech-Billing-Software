@@ -212,9 +212,30 @@ export async function createOrUpdateVisitInvoice(
       }
     }
 
+    // Normalize new Chittorgarh Fort Tickets lines strictly to total-amount mode (no quantity multiplication)
+    const servicesForCalc: VisitChittorgarhServiceLineInput[] = parsed.services.map((s) => {
+      if (!parsed.id && s.category === 'fort_tickets') {
+        const detailTickets = (s.details as { numberOfTickets?: number | null })?.numberOfTickets;
+        const resolvedCount =
+          typeof detailTickets === 'number' && Number.isInteger(detailTickets) && detailTickets >= 1
+            ? detailTickets
+            : s.quantity;
+        return {
+          ...s,
+          pricingMode: 'LUMP_SUM',
+          quantity: resolvedCount,
+          details: {
+            ...(s.details || {}),
+            numberOfTickets: resolvedCount,
+          },
+        };
+      }
+      return s as VisitChittorgarhServiceLineInput;
+    });
+
     // 2. Server-authoritative integer-paise calculation
     const calc = calculateVisitChittorgarhFinancials({
-      services: parsed.services as VisitChittorgarhServiceLineInput[],
+      services: servicesForCalc,
       discountAmount: parsed.discountAmount,
       additionalCharges: parsed.additionalCharges,
       additionalBusinessExpenses: parsed.additionalBusinessExpenses,

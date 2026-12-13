@@ -241,6 +241,16 @@ export function VisitChittorgarhInvoiceTemplate({
             <tbody className="divide-y divide-slate-200 border-b border-slate-200">
               {invoice.services.map((line, idx) => {
                 const summary = summarizeCustomerSafeDetails(line);
+                const isSimplifiedFortTickets =
+                  line.category === 'fort_tickets' && line.pricingMode === 'LUMP_SUM';
+                const fortTicketCount = isSimplifiedFortTickets
+                  ? Number(
+                      (line.details as { numberOfTickets?: number | null })?.numberOfTickets ??
+                        line.quantity ??
+                        1
+                    )
+                  : line.quantity;
+
                 return (
                   <tr key={line.id} className="break-inside-avoid">
                     <td className="py-2.5 px-3 text-slate-500 align-top">{idx + 1}</td>
@@ -255,10 +265,14 @@ export function VisitChittorgarhInvoiceTemplate({
                       )}
                     </td>
                     <td className="py-2.5 px-3 text-center font-mono text-slate-800 align-top">
-                      {line.pricingMode === 'LUMP_SUM' ? 'Fixed' : line.quantity}
+                      {isSimplifiedFortTickets
+                        ? `${fortTicketCount} ${fortTicketCount === 1 ? 'Ticket' : 'Tickets'}`
+                        : line.pricingMode === 'LUMP_SUM'
+                        ? 'Fixed'
+                        : line.quantity}
                     </td>
                     <td className="py-2.5 px-3 text-right font-mono text-slate-800 align-top">
-                      {formatINR(line.customerUnitRate)}
+                      {isSimplifiedFortTickets ? '—' : formatINR(line.customerUnitRate)}
                     </td>
                     <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900 align-top">
                       {formatINR(line.customerLineTotal)}

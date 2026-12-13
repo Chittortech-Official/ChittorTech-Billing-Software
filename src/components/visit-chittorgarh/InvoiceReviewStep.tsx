@@ -215,26 +215,38 @@ export function InvoiceReviewStep({
             </div>
           </div>
           <div className="divide-y divide-slate-200 text-xs">
-            {calc.services.map((line) => (
-              <div
-                key={line.id}
-                className="px-3.5 py-2.5 flex items-center justify-between gap-2 bg-white"
-              >
-                <div>
-                  <span className="font-semibold text-slate-900">{line.serviceName}</span>
-                  <span className="text-slate-500 ml-2">
-                    (
-                    {line.pricingMode === 'LUMP_SUM'
-                      ? 'Fixed'
-                      : `${line.quantity} × ${formatINR(line.customerUnitRate)}`}
+            {calc.services.map((line) => {
+              const fortTicketCount =
+                line.category === 'fort_tickets'
+                  ? Number(
+                      (line.details as { numberOfTickets?: number | null })?.numberOfTickets ??
+                        line.quantity
                     )
+                  : line.quantity;
+
+              return (
+                <div
+                  key={line.id}
+                  className="px-3.5 py-2.5 flex items-center justify-between gap-2 bg-white"
+                >
+                  <div>
+                    <span className="font-semibold text-slate-900">{line.serviceName}</span>
+                    <span className="text-slate-500 ml-2">
+                      (
+                      {line.category === 'fort_tickets' && line.pricingMode === 'LUMP_SUM'
+                        ? `${fortTicketCount} ${fortTicketCount === 1 ? 'Ticket' : 'Tickets'}`
+                        : line.pricingMode === 'LUMP_SUM'
+                        ? 'Fixed'
+                        : `${line.quantity} × ${formatINR(line.customerUnitRate)}`}
+                      )
+                    </span>
+                  </div>
+                  <span className="font-mono font-bold text-slate-900">
+                    {formatINR(line.customerLineTotal)}
                   </span>
                 </div>
-                <span className="font-mono font-bold text-slate-900">
-                  {formatINR(line.customerLineTotal)}
-                </span>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
 
