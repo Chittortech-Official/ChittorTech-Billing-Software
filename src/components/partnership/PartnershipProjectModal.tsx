@@ -230,7 +230,7 @@ export function PartnershipProjectModal({
                 {editingRecord ? 'Edit Partnership Project' : 'Add Partnership Project / Work'} • ChittorTech
               </h3>
               <p className="text-[11px] text-[#B45309]">
-                Authorized manual entry for ChittorTech &amp; historical deals (Defaults strictly to 5%)
+                Authorized manual entry for ChittorTech projects (Standard 5% commitment)
               </p>
             </div>
             <button
@@ -247,7 +247,7 @@ export function PartnershipProjectModal({
               <Info className="w-4 h-4 text-[#D97706] shrink-0 mt-0.5" />
               <span>
                 Visit Chittorgarh tourism invoices synchronize automatically. Use this form strictly for
-                ChittorTech projects or verified historical manual deals.
+                ChittorTech projects.
               </span>
             </div>
 
@@ -400,9 +400,9 @@ export function PartnershipProjectModal({
                 </strong>
               </div>
               <div>
-                <span className="text-slate-500 block">Default Rate / Active</span>
+                <span className="text-slate-500 block">Contribution Rate</span>
                 <strong className="font-mono text-[#B45309]">
-                  {liveCalc.appliedContributionRate}% ({liveCalc.isExceptionalRate ? 'Exception' : 'Standard'})
+                  {liveCalc.appliedContributionRate}% (Standard)
                 </strong>
               </div>
               <div>

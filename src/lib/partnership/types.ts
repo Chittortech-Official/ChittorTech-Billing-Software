@@ -1,7 +1,14 @@
 export type PartnershipBusinessId = 'visit_chittorgarh' | 'chittortech';
-export type PartnershipScope = PartnershipBusinessId | 'consolidated';
+export type PartnershipScope = PartnershipBusinessId | 'miscellaneous' | 'consolidated';
 
-export type PartnershipOriginType = 'INVOICE' | 'MANUAL_PROJECT';
+export function parsePartnershipScope(raw?: string | null): PartnershipScope {
+  if (raw === 'chittortech' || raw === 'miscellaneous' || raw === 'consolidated') {
+    return raw;
+  }
+  return 'visit_chittorgarh';
+}
+
+export type PartnershipOriginType = 'INVOICE' | 'MANUAL_PROJECT' | 'MISCELLANEOUS';
 
 export type PartnershipProjectStatus =
   | 'RECEIVED'
@@ -43,6 +50,8 @@ export interface PartnershipManualProjectDoc {
   id: string;
   docType: 'manual_project';
   businessId: 'chittortech';
+  entryCategory?: 'PROJECT' | 'MISCELLANEOUS';
+  incomeCategory?: string;
   projectRef: string;
   financialYear: string;
   projectName: string;
@@ -93,6 +102,7 @@ export interface PartnershipContributionRecord {
   docType: 'contribution';
   businessId: PartnershipBusinessId;
   originType: PartnershipOriginType;
+  incomeCategory?: string;
   sourceInvoiceId: string;
   sourceProjectId: string;
   projectRef: string;
@@ -150,6 +160,7 @@ export interface PartnershipContributionPaymentDoc {
   id: string;
   docType: 'contribution_payment';
   businessId: PartnershipBusinessId;
+  originType?: PartnershipOriginType;
   entryType: PartnershipPaymentEntryType;
   contributionId: string;
   sourceInvoiceId: string;
@@ -274,6 +285,7 @@ export interface PartnershipSummaryResponse {
   byBusiness: {
     visit_chittorgarh: PartnershipKpiTotals;
     chittortech: PartnershipKpiTotals;
+    miscellaneous?: PartnershipKpiTotals;
   };
   generatedAt: string;
 }
@@ -291,6 +303,7 @@ export interface PartnershipStatementPayload {
   byBusiness: {
     visit_chittorgarh: PartnershipKpiTotals;
     chittortech: PartnershipKpiTotals;
+    miscellaneous?: PartnershipKpiTotals;
   };
   contributions: PartnershipContributionRecord[];
   payments: PartnershipContributionPaymentDoc[];

@@ -125,7 +125,11 @@ export function buildPartnershipPdfDocument(payload: PartnershipStatementPayload
       ],
       body: payload.payments.map((p) => [
         formatDateDDMMYYYY(p.paymentDate),
-        p.businessId === 'visit_chittorgarh' ? 'Visit Chittorgarh' : 'ChittorTech',
+        p.originType === 'MISCELLANEOUS' || p.contributionId.startsWith('contribution_proj_misc_')
+          ? 'Miscellaneous'
+          : p.businessId === 'visit_chittorgarh'
+          ? 'Visit Chittorgarh'
+          : 'ChittorTech',
         p.entryType,
         p.projectRef,
         p.projectName.slice(0, 32),
@@ -161,7 +165,11 @@ export function buildPartnershipPdfDocument(payload: PartnershipStatementPayload
       ],
       body: payload.contributions.map((c) => [
         formatDateDDMMYYYY(c.activityDate),
-        c.businessId === 'visit_chittorgarh' ? 'Visit Chittorgarh' : 'ChittorTech',
+        c.originType === 'MISCELLANEOUS'
+          ? 'Miscellaneous'
+          : c.businessId === 'visit_chittorgarh'
+          ? 'Visit Chittorgarh'
+          : 'ChittorTech',
         c.projectRef,
         `${c.customerName} — ${c.projectName}`.slice(0, 34),
         c.agreedBillingAmount.toFixed(2),
@@ -262,8 +270,20 @@ export function buildPartnershipExcelWorkbook(payload: PartnershipStatementPaylo
   // Sheet 2: Contribution & Profit Ledger
   const ledgerRows = payload.contributions.map((c) => ({
     Date: formatDateDDMMYYYY(c.activityDate),
-    Business: c.businessId === 'visit_chittorgarh' ? 'Visit Chittorgarh' : 'ChittorTech',
-    Origin: c.originType === 'INVOICE' ? 'Tourism Invoice' : 'Manual Project',
+    Business:
+      c.originType === 'MISCELLANEOUS'
+        ? 'Miscellaneous / Other Income'
+        : c.businessId === 'visit_chittorgarh'
+        ? 'Visit Chittorgarh'
+        : 'ChittorTech',
+    Origin:
+      c.originType === 'INVOICE'
+        ? 'Tourism Invoice'
+        : c.originType === 'MISCELLANEOUS'
+        ? c.incomeCategory
+          ? `Miscellaneous (${c.incomeCategory})`
+          : 'Miscellaneous / Tip'
+        : 'Manual Project',
     Reference: c.projectRef,
     Customer: c.customerName,
     Project: c.projectName,

@@ -285,10 +285,10 @@ export function VisitChittorgarhInvoiceTemplate({
                   line.category === 'fort_tickets' && line.pricingMode === 'LUMP_SUM';
                 const fortTicketCount = isSimplifiedFortTickets
                   ? Number(
-                      (line.details as { numberOfTickets?: number | null })?.numberOfTickets ??
-                        line.quantity ??
-                        1
-                    )
+                    (line.details as { numberOfTickets?: number | null })?.numberOfTickets ??
+                    line.quantity ??
+                    1
+                  )
                   : line.quantity;
 
                 return (
@@ -308,8 +308,8 @@ export function VisitChittorgarhInvoiceTemplate({
                       {isSimplifiedFortTickets
                         ? `${fortTicketCount} ${fortTicketCount === 1 ? 'Ticket' : 'Tickets'}`
                         : line.pricingMode === 'LUMP_SUM'
-                        ? 'Fixed'
-                        : line.quantity}
+                          ? 'Fixed'
+                          : line.quantity}
                     </td>
                     <td className="py-2.5 px-3 text-right font-mono text-slate-800 align-top">
                       {isSimplifiedFortTickets ? '—' : formatINR(line.customerUnitRate)}
@@ -400,9 +400,8 @@ export function VisitChittorgarhInvoiceTemplate({
               <span className="font-mono">{formatINR(invoice.amountReceived)}</span>
             </div>
             <div
-              className={`flex justify-between border-t border-slate-200 pt-1.5 font-extrabold ${
-                invoice.balanceDue > 0 ? 'text-amber-700' : 'text-emerald-700'
-              }`}
+              className={`flex justify-between border-t border-slate-200 pt-1.5 font-extrabold ${invoice.balanceDue > 0 ? 'text-amber-700' : 'text-emerald-700'
+                }`}
             >
               <span>Balance Due</span>
               <span className="font-mono">{formatINR(invoice.balanceDue)}</span>

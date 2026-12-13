@@ -6,7 +6,11 @@ import {
   queryPartnershipPaymentsPage,
   recordPartnershipContributionPayment,
 } from '@/lib/partnership/partnershipStore';
-import type { PartnershipDateRangePreset, PartnershipScope } from '@/lib/partnership/types';
+import {
+  parsePartnershipScope,
+  type PartnershipDateRangePreset,
+  type PartnershipScope,
+} from '@/lib/partnership/types';
 import {
   partnershipAdjustmentActionSchema,
   partnershipPaymentSaveSchema,
@@ -33,11 +37,7 @@ export async function GET(req: NextRequest) {
 
   try {
     const { searchParams } = new URL(req.url);
-    const scopeParam = (searchParams.get('scope') || 'visit_chittorgarh') as PartnershipScope;
-    const scope: PartnershipScope =
-      scopeParam === 'chittortech' || scopeParam === 'consolidated'
-        ? scopeParam
-        : 'visit_chittorgarh';
+    const scope: PartnershipScope = parsePartnershipScope(searchParams.get('scope'));
     const pageSize = parsePageSize(searchParams.get('pageSize'));
     const cursor = searchParams.get('cursor');
     const contributionId = searchParams.get('contributionId') || '';

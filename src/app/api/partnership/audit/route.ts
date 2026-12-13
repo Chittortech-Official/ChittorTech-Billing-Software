@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAuthenticatedSessionFromRequest } from '@/lib/auth/security';
 import { getLivePartnershipAdapters } from '@/lib/partnership/adaptersProvider';
 import { queryPartnershipAuditPage } from '@/lib/partnership/partnershipStore';
-import type { PartnershipScope } from '@/lib/partnership/types';
+import { parsePartnershipScope, type PartnershipScope } from '@/lib/partnership/types';
 import { checkVisitApiRateLimit } from '@/lib/visit-chittorgarh/rateLimit';
 import { FirestoreUnavailableError } from '@/lib/visit-chittorgarh/repositoryProvider';
 
@@ -25,11 +25,7 @@ export async function GET(req: NextRequest) {
 
   try {
     const { searchParams } = new URL(req.url);
-    const scopeParam = (searchParams.get('scope') || 'visit_chittorgarh') as PartnershipScope;
-    const scope: PartnershipScope =
-      scopeParam === 'chittortech' || scopeParam === 'consolidated'
-        ? scopeParam
-        : 'visit_chittorgarh';
+    const scope: PartnershipScope = parsePartnershipScope(searchParams.get('scope'));
     const pageSize = parsePageSize(searchParams.get('pageSize'));
     const cursor = searchParams.get('cursor');
     const searchQuery = searchParams.get('q') || '';

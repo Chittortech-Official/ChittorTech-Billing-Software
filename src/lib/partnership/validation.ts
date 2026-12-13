@@ -3,6 +3,8 @@ import { partnershipRateAuthorizationSchema } from '../visit-chittorgarh/validat
 
 export const partnershipManualProjectSchema = z.object({
   id: z.string().trim().max(120).optional(),
+  entryCategory: z.enum(['PROJECT', 'MISCELLANEOUS']).optional().default('PROJECT'),
+  incomeCategory: z.string().trim().max(80).optional().default(''),
   projectRef: z.string().trim().max(80).optional().default(''),
   projectName: z.string().trim().min(2, 'Project / work name is required').max(180),
   customerName: z.string().trim().min(2, 'Customer / client name is required').max(140),

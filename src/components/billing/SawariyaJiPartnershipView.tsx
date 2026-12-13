@@ -4,15 +4,11 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import gsap from 'gsap';
 import {
   Briefcase,
-  Calculator,
   Calendar,
+  Coins,
   CreditCard,
-  Download,
   Edit2,
-  FileSpreadsheet,
-  FileText,
   Handshake,
-  Layers,
   Percent,
   Plus,
   RefreshCw,
@@ -24,27 +20,22 @@ import {
 } from 'lucide-react';
 import { useBusiness } from '@/contexts/BusinessContext';
 import { formatDateDDMMYYYY, formatINR } from '@/lib/billing/gstEngine';
-import {
-  downloadPartnershipExcel,
-  downloadPartnershipPdf,
-} from '@/lib/partnership/partnershipExportService';
 import type {
   PartnershipContributionPaymentDoc,
   PartnershipContributionRecord,
   PartnershipContributionStatus,
   PartnershipDateRangePreset,
-  PartnershipReportType,
+  PartnershipOriginType,
   PartnershipScope,
-  PartnershipStatementPayload,
   PartnershipSummaryResponse,
 } from '@/lib/partnership/types';
 import { PartnershipAdjustmentModal } from '../partnership/PartnershipAdjustmentModal';
+import { PartnershipMiscModal } from '../partnership/PartnershipMiscModal';
 import { PartnershipPaymentModal } from '../partnership/PartnershipPaymentModal';
 import { PartnershipProjectModal } from '../partnership/PartnershipProjectModal';
-import { PartnershipReportWizardModal } from '../partnership/PartnershipReportWizardModal';
 import { CursorPaginationBar } from '../visit-chittorgarh/CursorPaginationBar';
 
-type PartnershipSubTab = 'projects' | 'contributions' | 'overview' | 'statements';
+type PartnershipSubTab = 'projects' | 'contributions';
 
 const STATUS_BADGE_MAP: Record<
   PartnershipContributionStatus,
@@ -99,7 +90,7 @@ export const SawariyaJiPartnershipView: React.FC = () => {
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | PartnershipContributionStatus>('ALL');
   const [rateFilter, setRateFilter] = useState<'ALL' | 'STANDARD' | 'EXCEPTIONAL'>('ALL');
-  const [originFilter, setOriginFilter] = useState<'ALL' | 'INVOICE' | 'MANUAL_PROJECT'>('ALL');
+  const [originFilter, setOriginFilter] = useState<'ALL' | PartnershipOriginType>('ALL');
 
   // Server-side Cursor Pagination
   const [pageSize, setPageSize] = useState<10 | 25 | 50>(25);
@@ -117,14 +108,13 @@ export const SawariyaJiPartnershipView: React.FC = () => {
   const [loadingList, setLoadingList] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
 
-  // Quick Report Status
-  const [quickReportBusy, setQuickReportBusy] = useState<string | null>(null);
-  const [quickMonthStr, setQuickMonthStr] = useState(() => new Date().toISOString().slice(0, 7));
-  const [quickFyStr, setQuickFyStr] = useState('2026-27');
-
   // Modals
   const [showProjectModal, setShowProjectModal] = useState(false);
   const [editingManualProject, setEditingManualProject] =
+    useState<PartnershipContributionRecord | null>(null);
+
+  const [showMiscModal, setShowMiscModal] = useState(false);
+  const [editingMiscRecord, setEditingMiscRecord] =
     useState<PartnershipContributionRecord | null>(null);
 
   const [showPaymentModal, setShowPaymentModal] = useState(false);
@@ -137,8 +127,6 @@ export const SawariyaJiPartnershipView: React.FC = () => {
     targetPayment?: PartnershipContributionPaymentDoc | null;
   }>({ open: false, mode: 'RATE', contribution: null, targetPayment: null });
 
-  const [showReportWizard, setShowReportWizard] = useState(false);
-
   // Sync default scope when switching businesses in the app header
   useEffect(() => {
     const nextScope: PartnershipScope =
@@ -147,6 +135,7 @@ export const SawariyaJiPartnershipView: React.FC = () => {
     setCursorHistory([null]);
     setCurrentCursor(null);
     setShowProjectModal(false);
+    setShowMiscModal(false);
     setShowPaymentModal(false);
     setAdjModalState({ open: false, mode: 'RATE', contribution: null, targetPayment: null });
   }, [activeBusiness.id]);
@@ -222,11 +211,6 @@ export const SawariyaJiPartnershipView: React.FC = () => {
 
   const fetchActiveList = useCallback(
     async (cursorToLoad: string | null) => {
-      if (subTab === 'overview' || subTab === 'statements') {
-        setLoadingList(false);
-        return;
-      }
-
       setLoadingList(true);
       try {
         const params = new URLSearchParams({
@@ -322,41 +306,6 @@ export const SawariyaJiPartnershipView: React.FC = () => {
     setCurrentCursor(null);
   };
 
-  const handleQuickStatementDownload = async (
-    reportType: PartnershipReportType,
-    fmt: 'pdf' | 'xlsx'
-  ) => {
-    setQuickReportBusy(`${reportType}:${fmt}`);
-    setErrorMsg('');
-    try {
-      const params = new URLSearchParams({
-        reportType,
-        scope: reportType === 'CONSOLIDATED_GROUP' ? 'consolidated' : scope,
-        rangePreset: reportType === 'CUSTOM_RANGE' ? 'CUSTOM' : rangePreset,
-      });
-      if (reportType === 'MONTHLY') params.set('month', quickMonthStr);
-      if (reportType === 'FINANCIAL_YEAR') params.set('fy', quickFyStr);
-      if (reportType === 'CUSTOM_RANGE' || rangePreset === 'CUSTOM') {
-        params.set('from', customFrom);
-        params.set('to', customTo);
-      }
-      const res = await fetch(`/api/partnership/statement?${params.toString()}`);
-      const data = (await res.json().catch(() => null)) as
-        | (PartnershipStatementPayload & { error?: string })
-        | null;
-      if (!res.ok || !data || data.error) {
-        setErrorMsg(data?.error || 'Failed to build downloadable statement.');
-        return;
-      }
-      if (fmt === 'pdf') downloadPartnershipPdf(data);
-      else downloadPartnershipExcel(data);
-    } catch {
-      setErrorMsg('Network error preparing export.');
-    } finally {
-      setQuickReportBusy(null);
-    }
-  };
-
   const totals = summaryData?.totals;
 
   const dashboardCards = [
@@ -364,7 +313,9 @@ export const SawariyaJiPartnershipView: React.FC = () => {
       label: 'Total Projects / Tourism Bookings',
       value: totals ? String(totals.totalProjects) : '—',
       sub: totals
-        ? `${totals.standardContributionCount} Std (5%) • ${totals.exceptionalContributionCount} Exceptional`
+        ? totals.exceptionalContributionCount > 0
+          ? `${totals.standardContributionCount} Std (5%) • ${totals.exceptionalContributionCount} Exceptional`
+          : `${totals.standardContributionCount} Std (5%)`
         : 'Loading...',
       tone: 'text-[#0F172A]',
     },
@@ -401,7 +352,10 @@ export const SawariyaJiPartnershipView: React.FC = () => {
     {
       label: 'Total Sawariya Ji Contribution',
       value: totals ? formatINR(totals.totalSawariyaJiContribution) : '—',
-      sub: '5% Std / Authorized Exception',
+      sub:
+        totals && totals.exceptionalContributionCount > 0
+          ? '5% Std / Authorized Exception'
+          : '5% of Eligible Net Profit',
       tone: 'text-amber-700',
     },
     {
@@ -487,6 +441,7 @@ export const SawariyaJiPartnershipView: React.FC = () => {
               {[
                 { id: 'visit_chittorgarh' as PartnershipScope, label: 'Visit Chittorgarh' },
                 { id: 'chittortech' as PartnershipScope, label: 'ChittorTech' },
+                { id: 'miscellaneous' as PartnershipScope, label: 'Miscellaneous / Tips' },
                 { id: 'consolidated' as PartnershipScope, label: 'Consolidated Group' },
               ].map((s) => (
                 <button
@@ -614,8 +569,6 @@ export const SawariyaJiPartnershipView: React.FC = () => {
             {[
               { id: 'projects', label: 'Project & Work Register', icon: Briefcase },
               { id: 'contributions', label: 'Payment Register', icon: Wallet },
-              { id: 'overview', label: 'Group Summary & Rules', icon: Layers },
-              { id: 'statements', label: 'Statements & Exports', icon: FileSpreadsheet },
             ].map((tab) => {
               const Icon = tab.icon;
               const active = subTab === tab.id;
@@ -642,6 +595,19 @@ export const SawariyaJiPartnershipView: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {subTab === 'projects' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingMiscRecord(null);
+                  setShowMiscModal(true);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-[#FFFBEB] hover:bg-amber-100 px-3.5 py-2 text-xs font-bold text-[#B45309] shadow-2xs"
+              >
+                <Coins className="w-3.5 h-3.5" />
+                Add Miscellaneous / Tip
+              </button>
+            )}
             {subTab === 'projects' && scope === 'chittortech' && (
               <button
                 type="button"
@@ -663,16 +629,6 @@ export const SawariyaJiPartnershipView: React.FC = () => {
               >
                 <Plus className="w-3.5 h-3.5" />
                 Record Contribution Payment
-              </button>
-            )}
-            {subTab === 'statements' && (
-              <button
-                type="button"
-                onClick={() => setShowReportWizard(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F172A] hover:bg-slate-800 px-3.5 py-2 text-xs font-bold text-white shadow-2xs"
-              >
-                <Download className="w-3.5 h-3.5" />
-                Open Step-by-Step Report Wizard
               </button>
             )}
           </div>
@@ -738,7 +694,9 @@ export const SawariyaJiPartnershipView: React.FC = () => {
                     >
                       <option value="ALL">All Rates</option>
                       <option value="STANDARD">Standard 5%</option>
-                      <option value="EXCEPTIONAL">Authorized Exceptional</option>
+                      {totals && totals.exceptionalContributionCount > 0 && (
+                        <option value="EXCEPTIONAL">Authorized Exceptional</option>
+                      )}
                     </select>
                   </div>
 
@@ -749,7 +707,7 @@ export const SawariyaJiPartnershipView: React.FC = () => {
                     <select
                       value={originFilter}
                       onChange={(e) => {
-                        setOriginFilter(e.target.value as 'ALL' | 'INVOICE' | 'MANUAL_PROJECT');
+                        setOriginFilter(e.target.value as 'ALL' | PartnershipOriginType);
                         setCursorHistory([null]);
                         setCurrentCursor(null);
                       }}
@@ -758,6 +716,7 @@ export const SawariyaJiPartnershipView: React.FC = () => {
                       <option value="ALL">All Sources</option>
                       <option value="INVOICE">Tourism Invoice (Auto)</option>
                       <option value="MANUAL_PROJECT">Manual Project</option>
+                      <option value="MISCELLANEOUS">Miscellaneous / Tips</option>
                     </select>
                   </div>
                 </>
@@ -808,7 +767,7 @@ export const SawariyaJiPartnershipView: React.FC = () => {
                           </p>
                           <p className="text-xs text-slate-500 max-w-lg mx-auto mt-1">
                             Visit Chittorgarh invoices create entries automatically upon issuance. For
-                            ChittorTech projects or historical deals, use Add ChittorTech Project.
+                            ChittorTech projects, use Add ChittorTech Project.
                           </p>
                         </td>
                       </tr>
@@ -825,7 +784,9 @@ export const SawariyaJiPartnershipView: React.FC = () => {
                             </td>
                             <td className="py-2.5 px-3 border-r border-slate-200 whitespace-nowrap">
                               <div className="font-semibold text-slate-800">
-                                {row.businessId === 'visit_chittorgarh'
+                                {row.originType === 'MISCELLANEOUS'
+                                  ? 'Miscellaneous / Other'
+                                  : row.businessId === 'visit_chittorgarh'
                                   ? 'Visit Chittorgarh'
                                   : 'ChittorTech'}
                               </div>
@@ -833,10 +794,16 @@ export const SawariyaJiPartnershipView: React.FC = () => {
                                 className={`inline-block mt-0.5 px-1.5 py-0.5 rounded text-[10px] font-bold ${
                                   row.originType === 'INVOICE'
                                     ? 'bg-blue-50 text-blue-700'
+                                    : row.originType === 'MISCELLANEOUS'
+                                    ? 'bg-amber-50 text-[#B45309] border border-amber-200'
                                     : 'bg-slate-100 text-slate-700'
                                 }`}
                               >
-                                {row.originType === 'INVOICE' ? 'Tourism Invoice' : 'Manual Project'}
+                                {row.originType === 'INVOICE'
+                                  ? 'Tourism Invoice'
+                                  : row.originType === 'MISCELLANEOUS'
+                                  ? row.incomeCategory || 'Miscellaneous / Tip'
+                                  : 'Manual Project'}
                               </span>
                             </td>
                             <td className="py-2.5 px-3 border-r border-slate-200 max-w-[230px]">
@@ -919,27 +886,39 @@ export const SawariyaJiPartnershipView: React.FC = () => {
                                     Pay
                                   </button>
                                 )}
-                                <button
-                                  type="button"
-                                  title="Authorize contribution rate or liability adjustment"
-                                  onClick={() =>
-                                    setAdjModalState({
-                                      open: true,
-                                      mode: 'RATE',
-                                      contribution: row,
-                                    })
-                                  }
-                                  className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700"
-                                >
-                                  <SlidersHorizontal className="w-3 h-3" />
-                                </button>
-                                {row.originType === 'MANUAL_PROJECT' && (
+                                {row.isExceptionalRate && (
                                   <button
                                     type="button"
-                                    title="Edit ChittorTech manual project"
+                                    title="Restore standard 5% contribution rate"
+                                    onClick={() =>
+                                      setAdjModalState({
+                                        open: true,
+                                        mode: 'RATE',
+                                        contribution: row,
+                                      })
+                                    }
+                                    className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700"
+                                  >
+                                    <SlidersHorizontal className="w-3 h-3" />
+                                  </button>
+                                )}
+                                {(row.originType === 'MANUAL_PROJECT' ||
+                                  row.originType === 'MISCELLANEOUS') && (
+                                  <button
+                                    type="button"
+                                    title={
+                                      row.originType === 'MISCELLANEOUS'
+                                        ? 'Edit miscellaneous / tip entry'
+                                        : 'Edit ChittorTech manual project'
+                                    }
                                     onClick={() => {
-                                      setEditingManualProject(row);
-                                      setShowProjectModal(true);
+                                      if (row.originType === 'MISCELLANEOUS') {
+                                        setEditingMiscRecord(row);
+                                        setShowMiscModal(true);
+                                      } else {
+                                        setEditingManualProject(row);
+                                        setShowProjectModal(true);
+                                      }
                                     }}
                                     className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700"
                                   >
@@ -1041,7 +1020,12 @@ export const SawariyaJiPartnershipView: React.FC = () => {
                             </div>
                           </td>
                           <td className="py-2.5 px-3 border-r border-slate-200">
-                            {p.businessId === 'visit_chittorgarh' ? 'Visit Chittorgarh' : 'ChittorTech'}
+                            {p.originType === 'MISCELLANEOUS' ||
+                            p.contributionId.startsWith('contribution_proj_misc_')
+                              ? 'Miscellaneous / Tip'
+                              : p.businessId === 'visit_chittorgarh'
+                              ? 'Visit Chittorgarh'
+                              : 'ChittorTech'}
                           </td>
                           <td className="py-2.5 px-3 border-r border-slate-200 whitespace-nowrap">
                             {formatDateDDMMYYYY(p.paymentDate)}
@@ -1170,203 +1154,6 @@ export const SawariyaJiPartnershipView: React.FC = () => {
             </div>
           )}
 
-          {/* SUB-TAB 3: CONSOLIDATED GROUP SUMMARY & CALCULATION RULES */}
-          {subTab === 'overview' && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 text-xs">
-              <div className="lg:col-span-7 space-y-4">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-bold text-slate-900">
-                    Consolidated Group Ledger ({summaryData?.rangeLabel || 'All Time'})
-                  </h3>
-                  <span className="rounded-full bg-[#FFFBEB] border border-amber-200 px-2.5 py-0.5 text-[10px] font-bold text-[#B45309]">
-                    Non-Double-Counted Live Totals
-                  </span>
-                </div>
-
-                <div className="overflow-x-auto border border-slate-200 rounded-xl">
-                  <table className="w-full text-left border-collapse">
-                    <thead>
-                      <tr className="bg-slate-900 text-slate-100">
-                        <th className="py-2.5 px-3 border-r border-slate-700">Business Entity</th>
-                        <th className="py-2.5 px-3 border-r border-slate-700 text-right">Records</th>
-                        <th className="py-2.5 px-3 border-r border-slate-700 text-right">Net Profit</th>
-                        <th className="py-2.5 px-3 border-r border-slate-700 text-right">Contribution</th>
-                        <th className="py-2.5 px-3 border-r border-slate-700 text-right">Paid</th>
-                        <th className="py-2.5 px-3 text-right">Pending</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {[
-                        { label: 'Visit Chittorgarh (Tourism)', kpi: summaryData?.byBusiness.visit_chittorgarh },
-                        { label: 'ChittorTech (Parent)', kpi: summaryData?.byBusiness.chittortech },
-                      ].map((row) => (
-                        <tr
-                          key={row.label}
-                          className="border-t border-slate-200 odd:bg-white even:bg-slate-50"
-                        >
-                          <td className="py-2.5 px-3 border-r border-slate-200 font-semibold text-slate-800">
-                            {row.label}
-                          </td>
-                          <td className="py-2.5 px-3 border-r border-slate-200 text-right font-mono">
-                            {row.kpi?.totalProjects ?? 0}
-                          </td>
-                          <td className="py-2.5 px-3 border-r border-slate-200 text-right font-mono">
-                            {formatINR(row.kpi?.totalNetProfit ?? 0)}
-                          </td>
-                          <td className="py-2.5 px-3 border-r border-slate-200 text-right font-mono text-amber-800 font-semibold">
-                            {formatINR(row.kpi?.totalSawariyaJiContribution ?? 0)}
-                          </td>
-                          <td className="py-2.5 px-3 border-r border-slate-200 text-right font-mono text-emerald-700">
-                            {formatINR(row.kpi?.totalContributionPaid ?? 0)}
-                          </td>
-                          <td className="py-2.5 px-3 text-right font-mono">
-                            {formatINR(row.kpi?.totalPendingContribution ?? 0)}
-                          </td>
-                        </tr>
-                      ))}
-                      <tr className="border-t-2 border-slate-300 bg-[#FFFBEB] font-bold text-slate-900">
-                        <td className="py-2.5 px-3 border-r border-amber-200">Combined Group Total</td>
-                        <td className="py-2.5 px-3 border-r border-amber-200 text-right font-mono">
-                          {(summaryData?.byBusiness.visit_chittorgarh.totalProjects ?? 0) +
-                            (summaryData?.byBusiness.chittortech.totalProjects ?? 0)}
-                        </td>
-                        <td className="py-2.5 px-3 border-r border-amber-200 text-right font-mono">
-                          {formatINR(
-                            (summaryData?.byBusiness.visit_chittorgarh.totalNetProfit ?? 0) +
-                              (summaryData?.byBusiness.chittortech.totalNetProfit ?? 0)
-                          )}
-                        </td>
-                        <td className="py-2.5 px-3 border-r border-amber-200 text-right font-mono text-[#B45309]">
-                          {formatINR(
-                            (summaryData?.byBusiness.visit_chittorgarh.totalSawariyaJiContribution ??
-                              0) +
-                              (summaryData?.byBusiness.chittortech.totalSawariyaJiContribution ?? 0)
-                          )}
-                        </td>
-                        <td className="py-2.5 px-3 border-r border-amber-200 text-right font-mono text-emerald-800">
-                          {formatINR(
-                            (summaryData?.byBusiness.visit_chittorgarh.totalContributionPaid ?? 0) +
-                              (summaryData?.byBusiness.chittortech.totalContributionPaid ?? 0)
-                          )}
-                        </td>
-                        <td className="py-2.5 px-3 text-right font-mono">
-                          {formatINR(
-                            (summaryData?.byBusiness.visit_chittorgarh.totalPendingContribution ??
-                              0) +
-                              (summaryData?.byBusiness.chittortech.totalPendingContribution ?? 0)
-                          )}
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-              <div className="lg:col-span-5 rounded-xl border border-amber-200 bg-[#FFFBEB]/60 p-4 space-y-3">
-                <h3 className="text-sm font-bold text-[#0F172A] flex items-center gap-1.5">
-                  <Calculator className="w-4 h-4 text-[#D97706]" />
-                  Verified Partnership Financial Rules
-                </h3>
-                <ul className="space-y-1.5 text-[11px] text-slate-700 leading-relaxed">
-                  <li>
-                    <strong>Net Realized Profit</strong> = Amount Received &minus; Supplier Costs &minus; Additional Expenses
-                  </li>
-                  <li>
-                    <strong>Standard Policy (Always Default)</strong> = max(Net Profit, 0) &times; 5%
-                  </li>
-                  <li>
-                    <strong>Historical Exceptions</strong> = Explicit authorization &amp; reason required per transaction; new entries always revert to 5%.
-                  </li>
-                  <li>
-                    <strong>Remaining Business Profit</strong> = Net Profit &minus; Authorized Contribution
-                  </li>
-                </ul>
-              </div>
-            </div>
-          )}
-
-          {/* SUB-TAB 4: STATEMENTS & EXPORTS */}
-          {subTab === 'statements' && (
-            <div className="space-y-5 text-xs">
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Month (Monthly Statement)</label>
-                  <input
-                    type="month"
-                    value={quickMonthStr}
-                    onChange={(e) => setQuickMonthStr(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Financial Year (FY Report)</label>
-                  <select
-                    value={quickFyStr}
-                    onChange={(e) => setQuickFyStr(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2"
-                  >
-                    <option value="2026-27">FY 2026-27</option>
-                    <option value="2025-26">FY 2025-26</option>
-                    <option value="2024-25">FY 2024-25</option>
-                  </select>
-                </div>
-                <div className="flex items-end">
-                  <button
-                    type="button"
-                    onClick={() => setShowReportWizard(true)}
-                    className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#B45309] hover:bg-amber-800 text-white font-bold px-4 py-2.5"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    Launch Interactive Statement Wizard
-                  </button>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-                {(
-                  [
-                    { type: 'MONTHLY', title: 'Monthly Statement', desc: `Month ${quickMonthStr} contribution breakdown` },
-                    { type: 'FINANCIAL_YEAR', title: 'Financial Year Statement', desc: `FY ${quickFyStr} full contribution register` },
-                    { type: 'CUSTOM_RANGE', title: 'Custom Date-Range Statement', desc: `${customFrom} to ${customTo} exact range` },
-                    { type: 'PROJECT_WISE', title: 'Project-Wise Profit Report', desc: 'Billing, supplier costs, profit & authorized rates' },
-                    { type: 'PAYMENT_HISTORY', title: 'Payment History Report', desc: 'Disbursements, UTRs & temple receipt numbers' },
-                    { type: 'PENDING_CONTRIBUTION', title: 'Pending Liability Statement', desc: 'Open contribution balances awaiting payment' },
-                    { type: 'CONSOLIDATED_GROUP', title: 'Consolidated Group Report', desc: 'Combined Visit Chittorgarh + ChittorTech' },
-                  ] as { type: PartnershipReportType; title: string; desc: string }[]
-                ).map((stmt) => (
-                  <div
-                    key={stmt.type}
-                    className="rounded-xl border border-slate-200 bg-white p-4 space-y-3 flex flex-col justify-between"
-                  >
-                    <div>
-                      <p className="font-bold text-slate-900">{stmt.title}</p>
-                      <p className="text-[11px] text-slate-500 mt-0.5">{stmt.desc}</p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        disabled={Boolean(quickReportBusy)}
-                        onClick={() => handleQuickStatementDownload(stmt.type, 'pdf')}
-                        className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg border border-amber-300 bg-[#FFFBEB] hover:bg-amber-100 px-2.5 py-1.5 text-[11px] font-bold text-[#B45309] disabled:opacity-50"
-                      >
-                        <FileText className="w-3 h-3" />
-                        {quickReportBusy === `${stmt.type}:pdf` ? '...' : 'PDF'}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={Boolean(quickReportBusy)}
-                        onClick={() => handleQuickStatementDownload(stmt.type, 'xlsx')}
-                        className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1.5 text-[11px] font-bold text-emerald-800 disabled:opacity-50"
-                      >
-                        <Download className="w-3 h-3" />
-                        {quickReportBusy === `${stmt.type}:xlsx` ? '...' : 'Excel'}
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
         </div>
       </div>
 
@@ -1378,6 +1165,22 @@ export const SawariyaJiPartnershipView: React.FC = () => {
         onSaved={() => {
           setShowProjectModal(false);
           refreshAll();
+        }}
+      />
+
+      <PartnershipMiscModal
+        isOpen={showMiscModal}
+        editingRecord={editingMiscRecord}
+        onClose={() => setShowMiscModal(false)}
+        onSaved={() => {
+          setShowMiscModal(false);
+          if (scope !== 'miscellaneous' && scope !== 'consolidated') {
+            setScope('miscellaneous');
+            setCursorHistory([null]);
+            setCurrentCursor(null);
+          } else {
+            refreshAll();
+          }
         }}
       />
 
@@ -1402,12 +1205,6 @@ export const SawariyaJiPartnershipView: React.FC = () => {
         onCompleted={() => {
           refreshAll();
         }}
-      />
-
-      <PartnershipReportWizardModal
-        isOpen={showReportWizard}
-        defaultScope={scope}
-        onClose={() => setShowReportWizard(false)}
       />
     </div>
   );

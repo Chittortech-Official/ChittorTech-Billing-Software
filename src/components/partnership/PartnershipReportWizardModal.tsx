@@ -334,6 +334,7 @@ export function PartnershipReportWizardModal({
                       >
                         <option value="visit_chittorgarh">Visit Chittorgarh</option>
                         <option value="chittortech">ChittorTech</option>
+                        <option value="miscellaneous">Miscellaneous / Tips &amp; Other Income</option>
                         <option value="consolidated">Consolidated Group</option>
                       </select>
                     </div>

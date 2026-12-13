@@ -2,10 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAuthenticatedSessionFromRequest } from '@/lib/auth/security';
 import { getLivePartnershipAdapters } from '@/lib/partnership/adaptersProvider';
 import { queryPartnershipContributionsPage } from '@/lib/partnership/partnershipStore';
-import type {
-  PartnershipContributionStatus,
-  PartnershipDateRangePreset,
-  PartnershipScope,
+import {
+  parsePartnershipScope,
+  type PartnershipContributionStatus,
+  type PartnershipDateRangePreset,
+  type PartnershipOriginType,
+  type PartnershipScope,
 } from '@/lib/partnership/types';
 import { checkVisitApiRateLimit } from '@/lib/visit-chittorgarh/rateLimit';
 import { FirestoreUnavailableError } from '@/lib/visit-chittorgarh/repositoryProvider';
@@ -32,11 +34,7 @@ export async function GET(req: NextRequest) {
 
   try {
     const { searchParams } = new URL(req.url);
-    const scopeParam = (searchParams.get('scope') || 'visit_chittorgarh') as PartnershipScope;
-    const scope: PartnershipScope =
-      scopeParam === 'chittortech' || scopeParam === 'consolidated'
-        ? scopeParam
-        : 'visit_chittorgarh';
+    const scope: PartnershipScope = parsePartnershipScope(searchParams.get('scope'));
     const pageSize = parsePageSize(searchParams.get('pageSize'));
     const cursor = searchParams.get('cursor');
     const searchQuery = searchParams.get('q') || '';
@@ -49,8 +47,7 @@ export async function GET(req: NextRequest) {
       | 'EXCEPTIONAL';
     const originFilter = (searchParams.get('origin') || 'ALL') as
       | 'ALL'
-      | 'INVOICE'
-      | 'MANUAL_PROJECT';
+      | PartnershipOriginType;
     const rangePreset = (searchParams.get('rangePreset') || 'ALL_TIME') as PartnershipDateRangePreset;
     const fromDate = searchParams.get('from') || '';
     const toDate = searchParams.get('to') || '';

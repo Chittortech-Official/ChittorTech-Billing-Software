@@ -30,6 +30,7 @@ import type {
   PartnershipDateRangePreset,
   PartnershipKpiTotals,
   PartnershipManualProjectDoc,
+  PartnershipOriginType,
   PartnershipReportType,
   PartnershipScope,
   PartnershipStatementPayload,
@@ -65,6 +66,9 @@ function asContributionRecord(
   const c = raw as PartnershipContributionRecord;
   return {
     ...c,
+    originType:
+      c.originType ||
+      (c.sourceProjectId?.startsWith('proj_misc_') ? 'MISCELLANEOUS' : 'MANUAL_PROJECT'),
     standardContributionRate: 5,
     appliedContributionRate: c.appliedContributionRate ?? c.contributionRate ?? 5,
     standardContributionAmount: c.standardContributionAmount ?? c.calculatedContribution ?? 0,
@@ -72,6 +76,22 @@ function asContributionRecord(
     isExceptionalRate: Boolean(c.isExceptionalRate),
     contributionStatus: normalizeLegacyContributionStatus(c.contributionStatus),
   };
+}
+
+function isMiscContribution(raw: ChittorTechPartnershipDoc | VisitChittorgarhDoc): boolean {
+  const c = raw as Partial<PartnershipContributionRecord>;
+  return (
+    c.originType === 'MISCELLANEOUS' ||
+    Boolean(c.sourceProjectId && c.sourceProjectId.startsWith('proj_misc_'))
+  );
+}
+
+function isMiscPayment(raw: ChittorTechPartnershipDoc | VisitChittorgarhDoc): boolean {
+  const p = raw as Partial<PartnershipContributionPaymentDoc>;
+  return (
+    p.originType === 'MISCELLANEOUS' ||
+    Boolean(p.contributionId && p.contributionId.startsWith('contribution_proj_misc_'))
+  );
 }
 
 async function fetchAllFilteredFromAdapter<T extends ChittorTechPartnershipDoc | VisitChittorgarhDoc>(
@@ -184,6 +204,26 @@ export async function getPartnershipSummary(
 
   let vcKpi: PartnershipKpiTotals;
   let ctKpi: PartnershipKpiTotals;
+  let miscKpi: PartnershipKpiTotals;
+
+  const splitChittorTechAndMisc = (
+    items: (ChittorTechPartnershipDoc | VisitChittorgarhDoc)[]
+  ): { ct: PartnershipKpiTotals; misc: PartnershipKpiTotals } => {
+    let ctAcc = createEmptySummaryDoc('chittortech', includeTest);
+    let miscAcc = createEmptySummaryDoc('chittortech', includeTest);
+    for (const r of items) {
+      const rec = asContributionRecord(r);
+      if (isMiscContribution(rec)) {
+        miscAcc = applyContributionSummaryDelta(miscAcc, null, rec);
+      } else {
+        ctAcc = applyContributionSummaryDelta(ctAcc, null, rec);
+      }
+    }
+    return {
+      ct: summaryDocToKpiTotals(ctAcc),
+      misc: { ...summaryDocToKpiTotals(miscAcc), businessId: 'miscellaneous' },
+    };
+  };
 
   if (rangePreset === 'ALL_TIME' && !resolved.fromDate && !resolved.toDate) {
     const forceRec = Boolean(options?.bypassCache);
@@ -192,7 +232,21 @@ export async function getPartnershipSummary(
       readOrBackfillSummaryDoc(adapters.chittortech, includeTest, forceRec),
     ]);
     vcKpi = summaryDocToKpiTotals(vcDoc);
-    ctKpi = summaryDocToKpiTotals(ctDoc);
+
+    if (ctDoc.totalProjectsCount === 0) {
+      ctKpi = summaryDocToKpiTotals(createEmptySummaryDoc('chittortech', includeTest));
+      miscKpi = {
+        ...summaryDocToKpiTotals(createEmptySummaryDoc('chittortech', includeTest)),
+        businessId: 'miscellaneous',
+      };
+    } else {
+      const ctRes = await fetchAllFilteredFromAdapter(adapters.chittortech, 'contributions', {
+        includeTest,
+      });
+      const split = splitChittorTechAndMisc(ctRes.items);
+      ctKpi = split.ct;
+      miscKpi = split.misc;
+    }
   } else {
     const dateFilter = (raw: ChittorTechPartnershipDoc | VisitChittorgarhDoc) => {
       const rec = asContributionRecord(raw);
@@ -219,19 +273,19 @@ export async function getPartnershipSummary(
     }
     vcKpi = summaryDocToKpiTotals(vcAcc);
 
-    let ctAcc = createEmptySummaryDoc('chittortech', includeTest);
-    for (const r of ctRes.items) {
-      ctAcc = applyContributionSummaryDelta(ctAcc, null, asContributionRecord(r));
-    }
-    ctKpi = summaryDocToKpiTotals(ctAcc);
+    const split = splitChittorTechAndMisc(ctRes.items);
+    ctKpi = split.ct;
+    miscKpi = split.misc;
   }
 
-  const consolidatedKpi = combineKpiTotals(vcKpi, ctKpi);
+  const consolidatedKpi = combineKpiTotals(combineKpiTotals(vcKpi, ctKpi), miscKpi);
   const totals =
     scope === 'visit_chittorgarh'
       ? vcKpi
       : scope === 'chittortech'
       ? ctKpi
+      : scope === 'miscellaneous'
+      ? miscKpi
       : consolidatedKpi;
 
   const response: PartnershipSummaryResponse = {
@@ -244,6 +298,7 @@ export async function getPartnershipSummary(
     byBusiness: {
       visit_chittorgarh: vcKpi,
       chittortech: ctKpi,
+      miscellaneous: miscKpi,
     },
     generatedAt: new Date().toISOString(),
   };
@@ -265,7 +320,7 @@ export async function queryPartnershipContributionsPage(
     searchQuery?: string;
     statusFilter?: 'ALL' | PartnershipContributionStatus;
     rateFilter?: 'ALL' | 'STANDARD' | 'EXCEPTIONAL';
-    originFilter?: 'ALL' | 'INVOICE' | 'MANUAL_PROJECT';
+    originFilter?: 'ALL' | PartnershipOriginType;
     rangePreset?: PartnershipDateRangePreset;
     fromDate?: string;
     toDate?: string;
@@ -282,7 +337,9 @@ export async function queryPartnershipContributionsPage(
   const rangePreset = options?.rangePreset || 'ALL_TIME';
   const resolvedRange = resolvePartnershipDateRange(rangePreset, options?.fromDate, options?.toDate);
 
+  const hasScopeSubset = scope === 'chittortech' || scope === 'miscellaneous';
   const hasFilter =
+    hasScopeSubset ||
     Boolean(q) ||
     statusFilter !== 'ALL' ||
     rateFilter !== 'ALL' ||
@@ -292,6 +349,8 @@ export async function queryPartnershipContributionsPage(
   const filterFn = hasFilter
     ? (raw: ChittorTechPartnershipDoc | VisitChittorgarhDoc) => {
         const rec = asContributionRecord(raw);
+        if (scope === 'miscellaneous' && !isMiscContribution(rec)) return false;
+        if (scope === 'chittortech' && isMiscContribution(rec)) return false;
         if (statusFilter !== 'ALL' && rec.contributionStatus !== statusFilter) return false;
         if (rateFilter === 'STANDARD' && rec.isExceptionalRate) return false;
         if (rateFilter === 'EXCEPTIONAL' && !rec.isExceptionalRate) return false;
@@ -307,6 +366,7 @@ export async function queryPartnershipContributionsPage(
             rec.invoiceNumber,
             rec.projectName,
             rec.customerName,
+            rec.incomeCategory || '',
             rec.exceptionReason || '',
             rec.historicalAgreementReference || '',
           ]
@@ -319,7 +379,7 @@ export async function queryPartnershipContributionsPage(
     : undefined;
 
   if (scope !== 'consolidated') {
-    const adapter = adapters[scope];
+    const adapter = adapters[scope === 'miscellaneous' ? 'chittortech' : scope];
     const page = await adapter.queryPage({
       subcollection: 'contributions',
       pageSize,
@@ -420,12 +480,18 @@ export async function queryPartnershipPaymentsPage(
   const rangePreset = options?.rangePreset || 'ALL_TIME';
   const resolvedRange = resolvePartnershipDateRange(rangePreset, options?.fromDate, options?.toDate);
 
+  const hasScopeSubset = scope === 'chittortech' || scope === 'miscellaneous';
   const hasFilter =
-    Boolean(q) || Boolean(contributionId) || Boolean(resolvedRange.fromDate || resolvedRange.toDate);
+    hasScopeSubset ||
+    Boolean(q) ||
+    Boolean(contributionId) ||
+    Boolean(resolvedRange.fromDate || resolvedRange.toDate);
 
   const filterFn = hasFilter
     ? (raw: ChittorTechPartnershipDoc | VisitChittorgarhDoc) => {
         const p = raw as PartnershipContributionPaymentDoc;
+        if (scope === 'miscellaneous' && !isMiscPayment(p)) return false;
+        if (scope === 'chittortech' && isMiscPayment(p)) return false;
         if (contributionId && p.contributionId !== contributionId) return false;
         if (resolvedRange.fromDate && p.paymentDate < resolvedRange.fromDate) return false;
         if (resolvedRange.toDate && p.paymentDate > resolvedRange.toDate) return false;
@@ -449,7 +515,7 @@ export async function queryPartnershipPaymentsPage(
     : undefined;
 
   if (scope !== 'consolidated') {
-    const adapter = adapters[scope];
+    const adapter = adapters[scope === 'miscellaneous' ? 'chittortech' : scope];
     const page = await adapter.queryPage<PartnershipContributionPaymentDoc>({
       subcollection: 'contribution_payments',
       pageSize,
@@ -552,7 +618,7 @@ export async function queryPartnershipAuditPage(
   };
 
   if (scope !== 'consolidated') {
-    const adapter = adapters[scope];
+    const adapter = adapters[scope === 'miscellaneous' ? 'chittortech' : scope];
     return adapter.queryPage({
       subcollection: 'audit_logs',
       pageSize,
@@ -657,7 +723,13 @@ export async function saveChittorTechManualProject(
       throw new Error('Manual partnership project not found for update.');
     }
 
-    const projectId = existingProject?.id || generateSecureId('proj_ct');
+    const isMisc =
+      parsed.entryCategory === 'MISCELLANEOUS' ||
+      existingProject?.entryCategory === 'MISCELLANEOUS' ||
+      Boolean(existingProject?.id.startsWith('proj_misc_'));
+
+    const projectId =
+      existingProject?.id || generateSecureId(isMisc ? 'proj_misc' : 'proj_ct');
     const contributionId = `contribution_${projectId}`;
     const existingContribution = await tx.getContribution(contributionId);
     const summaryDoc =
@@ -667,12 +739,22 @@ export async function saveChittorTechManualProject(
 
     let projectRef = existingProject?.projectRef || trimmedRef;
     if (!projectRef) {
-      const counterId = isTest
+      const counterId = isMisc
+        ? isTest
+          ? `counter_sjp_misc_test_${financialYear}`
+          : `counter_sjp_misc_${financialYear}`
+        : isTest
         ? `counter_sjp_ct_test_${financialYear}`
         : `counter_sjp_ct_${financialYear}`;
       const existingCounter = await tx.getCounter(counterId);
       const nextSeq = (existingCounter?.lastSeq || 0) + 1;
-      const prefix = isTest ? 'SJP-CT-TEST' : 'SJP-CT';
+      const prefix = isMisc
+        ? isTest
+          ? 'SJP-MISC-TEST'
+          : 'SJP-MISC'
+        : isTest
+        ? 'SJP-CT-TEST'
+        : 'SJP-CT';
       projectRef = `${prefix}/${financialYear}/${String(nextSeq).padStart(3, '0')}`;
 
       const nextCounter: PartnershipCounterDoc = {
@@ -762,6 +844,8 @@ export async function saveChittorTechManualProject(
       id: projectId,
       docType: 'manual_project',
       businessId: 'chittortech',
+      entryCategory: isMisc ? 'MISCELLANEOUS' : 'PROJECT',
+      incomeCategory: parsed.incomeCategory || existingProject?.incomeCategory || '',
       projectRef,
       financialYear,
       projectName: parsed.projectName,
@@ -792,7 +876,8 @@ export async function saveChittorTechManualProject(
       id: contributionId,
       docType: 'contribution',
       businessId: 'chittortech',
-      originType: 'MANUAL_PROJECT',
+      originType: isMisc ? 'MISCELLANEOUS' : 'MANUAL_PROJECT',
+      incomeCategory: parsed.incomeCategory || existingContribution?.incomeCategory || '',
       sourceInvoiceId: '',
       sourceProjectId: projectId,
       projectRef,
@@ -857,7 +942,7 @@ export async function saveChittorTechManualProject(
       action: existingProject ? 'MANUAL_PROJECT_UPDATED' : 'MANUAL_PROJECT_CREATED',
       entityType: 'manual_project',
       entityId: projectId,
-      summary: `${existingProject ? 'Updated' : 'Created'} manual project ${projectRef} (${parsed.projectName}) at ${validatedRate.appliedContributionRate}% contribution (₹${metrics.actualContributionAmount.toFixed(2)})`,
+      summary: `${existingProject ? 'Updated' : 'Created'} ${isMisc ? 'miscellaneous / tip entry' : 'manual project'} ${projectRef} (${parsed.projectName}) at ${validatedRate.appliedContributionRate}% contribution (₹${metrics.actualContributionAmount.toFixed(2)})`,
       actorEmail,
       isTest,
       testRunId: parsed.testRunId,
@@ -969,6 +1054,7 @@ export async function recordPartnershipContributionPayment(
       id: paymentId,
       docType: 'contribution_payment',
       businessId: parsed.businessId,
+      originType: contribution.originType,
       entryType: 'PAYMENT',
       contributionId: contribution.id,
       sourceInvoiceId: contribution.sourceInvoiceId || '',
@@ -1445,6 +1531,8 @@ export async function buildPartnershipStatementData(
 
   const contribFilter = (raw: ChittorTechPartnershipDoc | VisitChittorgarhDoc) => {
     const rec = asContributionRecord(raw);
+    if (scope === 'miscellaneous' && !isMiscContribution(rec)) return false;
+    if (scope === 'chittortech' && isMiscContribution(rec)) return false;
     if (options.reportType === 'PENDING_CONTRIBUTION' && rec.pendingContribution <= 0) {
       return false;
     }
@@ -1458,13 +1546,19 @@ export async function buildPartnershipStatementData(
 
   const paymentFilter = (raw: ChittorTechPartnershipDoc | VisitChittorgarhDoc) => {
     const pay = raw as PartnershipContributionPaymentDoc;
+    if (scope === 'miscellaneous' && !isMiscPayment(pay)) return false;
+    if (scope === 'chittortech' && isMiscPayment(pay)) return false;
     if (fromDate && pay.paymentDate < fromDate) return false;
     if (toDate && pay.paymentDate > toDate) return false;
     return true;
   };
 
   const targets: PartnershipBusinessId[] =
-    scope === 'consolidated' ? ['visit_chittorgarh', 'chittortech'] : [scope];
+    scope === 'consolidated'
+      ? ['visit_chittorgarh', 'chittortech']
+      : scope === 'miscellaneous'
+      ? ['chittortech']
+      : [scope];
 
   const contribLists = await Promise.all(
     targets.map((b) =>
@@ -1498,9 +1592,12 @@ export async function buildPartnershipStatementData(
 
   let vcAcc = createEmptySummaryDoc('visit_chittorgarh', includeTest);
   let ctAcc = createEmptySummaryDoc('chittortech', includeTest);
+  let miscAcc = createEmptySummaryDoc('chittortech', includeTest);
   for (const c of contributions) {
     if (c.businessId === 'visit_chittorgarh') {
       vcAcc = applyContributionSummaryDelta(vcAcc, null, c);
+    } else if (isMiscContribution(c)) {
+      miscAcc = applyContributionSummaryDelta(miscAcc, null, c);
     } else {
       ctAcc = applyContributionSummaryDelta(ctAcc, null, c);
     }
@@ -1508,19 +1605,27 @@ export async function buildPartnershipStatementData(
 
   const vcKpi = summaryDocToKpiTotals(vcAcc);
   const ctKpi = summaryDocToKpiTotals(ctAcc);
+  const miscKpi: PartnershipKpiTotals = {
+    ...summaryDocToKpiTotals(miscAcc),
+    businessId: 'miscellaneous',
+  };
   const totals =
     scope === 'visit_chittorgarh'
       ? vcKpi
       : scope === 'chittortech'
       ? ctKpi
-      : combineKpiTotals(vcKpi, ctKpi);
+      : scope === 'miscellaneous'
+      ? miscKpi
+      : combineKpiTotals(combineKpiTotals(vcKpi, ctKpi), miscKpi);
 
   const businessDisplayName =
     scope === 'visit_chittorgarh'
       ? 'Visit Chittorgarh (A ChittorTech Initiative)'
       : scope === 'chittortech'
       ? 'ChittorTech (Parent Organization)'
-      : 'ChittorTech & Visit Chittorgarh — Consolidated Group';
+      : scope === 'miscellaneous'
+      ? 'Miscellaneous / Tips & Other Business Income'
+      : 'ChittorTech Group & Miscellaneous — Consolidated';
 
   return {
     reportType: options.reportType,
@@ -1535,6 +1640,7 @@ export async function buildPartnershipStatementData(
     byBusiness: {
       visit_chittorgarh: vcKpi,
       chittortech: ctKpi,
+      miscellaneous: miscKpi,
     },
     contributions,
     payments,
