@@ -750,11 +750,9 @@ export function BillingAndProfitStep({
                 </h4>
               </div>
               <span className="text-[11px] font-semibold text-slate-600 bg-slate-100 px-2.5 py-0.5 rounded-full">
-                {calc.financialFinalizationStatus === 'FINALIZED'
-                  ? 'Finalized'
-                  : !paymentConfirmed
-                  ? 'Confirm Payment in Step 5 to Finalize'
-                  : 'Pending Finalization'}
+                {!calc.hasUnknownSupplierCost
+                  ? 'Net Profit & Contribution Calculated'
+                  : 'Supplier Cost Required'}
               </span>
             </div>
 
@@ -771,7 +769,7 @@ export function BillingAndProfitStep({
                 tone="neutral"
               />
               <SummaryTile
-                label="Expected Net Profit"
+                label="Net Business Profit"
                 value={
                   calc.expectedProfit !== null
                     ? formatINR(calc.expectedProfit)
@@ -790,9 +788,7 @@ export function BillingAndProfitStep({
                 value={
                   calc.sawariyaJiContribution !== null
                     ? formatINR(calc.sawariyaJiContribution)
-                    : !paymentConfirmed && calc.projectedContributionOnFullDelivery !== null
-                    ? `${formatINR(calc.projectedContributionOnFullDelivery)} (On Paid)`
-                    : 'Pending'
+                    : 'Pending cost input'
                 }
                 tone="amber"
                 icon={<Sparkles className="w-3.5 h-3.5 text-amber-600" />}
@@ -802,16 +798,7 @@ export function BillingAndProfitStep({
                 value={
                   calc.remainingBusinessProfit !== null
                     ? formatINR(calc.remainingBusinessProfit)
-                    : calc.expectedProfit !== null &&
-                      calc.projectedContributionOnFullDelivery !== null &&
-                      !paymentConfirmed
-                    ? `${formatINR(
-                        fromPaise(
-                          toPaise(calc.expectedProfit) -
-                            toPaise(calc.projectedContributionOnFullDelivery)
-                        )
-                      )} (Est.)`
-                    : 'Not finalized'
+                    : 'Pending cost input'
                 }
                 tone="blue"
                 icon={<Calculator className="w-3.5 h-3.5 text-blue-600" />}

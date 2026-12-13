@@ -154,7 +154,6 @@ export function calculateVisitChittorgarhFinancials(
   const hasUnknownSupplierCost = pendingSupplierCostCount > 0;
   const hasEstimatedSupplierCost = estimatedSupplierCostCount > 0;
   const allSupplierCostsConfirmed = !hasUnknownSupplierCost && !hasEstimatedSupplierCost;
-  const serviceCompleted = params.serviceCompleted ?? true;
 
   const rawExpectedProfitPaise = finalCustomerBillingPaise - totalAttributableExpensesPaise;
   const rawRealizedProfitPaise = amountReceivedPaise - totalAttributableExpensesPaise;
@@ -162,17 +161,14 @@ export function calculateVisitChittorgarhFinancials(
   let financialFinalizationStatus: FinancialFinalizationStatus;
   if (hasUnknownSupplierCost) {
     financialFinalizationStatus = 'PENDING_SUPPLIER_COST';
-  } else if (hasEstimatedSupplierCost) {
-    financialFinalizationStatus = 'ESTIMATED';
-  } else if (!serviceCompleted) {
-    financialFinalizationStatus = 'PENDING_SERVICE_COMPLETION';
   } else if (balanceDuePaise > 0) {
     financialFinalizationStatus = 'PENDING_PAYMENT';
   } else {
     financialFinalizationStatus = 'FINALIZED';
   }
 
-  // Never store or report unconfirmed/unknown cost estimates as finalized profits
+  // Agreed Net Business Profit & Sawariya Ji contribution calculate immediately once supplier costs are known.
+  // Never treat genuinely missing historical `null` supplier costs as ₹0.
   const estimatedExpectedProfit = !hasUnknownSupplierCost
     ? fromPaise(rawExpectedProfitPaise)
     : null;
@@ -180,9 +176,10 @@ export function calculateVisitChittorgarhFinancials(
     ? fromPaise(rawRealizedProfitPaise)
     : null;
 
-  const expectedProfit = allSupplierCostsConfirmed ? fromPaise(rawExpectedProfitPaise) : null;
-  const isFinalized = financialFinalizationStatus === 'FINALIZED';
-  const realizedProfit = isFinalized ? fromPaise(rawRealizedProfitPaise) : null;
+  const expectedProfit = !hasUnknownSupplierCost ? fromPaise(rawExpectedProfitPaise) : null;
+  const isPaidInFull = !hasUnknownSupplierCost && balanceDuePaise === 0;
+  // Realized cash profit updates automatically when full customer payment is received; never represent uncollected receivables as collected profit.
+  const realizedProfit = isPaidInFull ? fromPaise(rawExpectedProfitPaise) : null;
 
   const appliedRate =
     typeof params.appliedContributionRate === 'number' &&
@@ -193,8 +190,8 @@ export function calculateVisitChittorgarhFinancials(
       : SAWARIYA_JI_CONTRIBUTION_PERCENT;
   const rateBps = roundHalfAwayFromZero(appliedRate * 100);
 
-  const eligibleForContribution = Boolean(isFinalized && rawRealizedProfitPaise > 0);
-  const projectedContributionPaise =
+  const eligibleForContribution = Boolean(!hasUnknownSupplierCost && rawExpectedProfitPaise > 0);
+  const knownContribPaise =
     !hasUnknownSupplierCost && rawExpectedProfitPaise > 0
       ? roundHalfAwayFromZero((rawExpectedProfitPaise * rateBps) / 10_000)
       : 0;
@@ -202,13 +199,9 @@ export function calculateVisitChittorgarhFinancials(
   let sawariyaJiContribution: number | null = null;
   let remainingBusinessProfit: number | null = null;
 
-  if (isFinalized) {
-    const contribPaise =
-      rawRealizedProfitPaise > 0
-        ? roundHalfAwayFromZero((rawRealizedProfitPaise * rateBps) / 10_000)
-        : 0;
-    sawariyaJiContribution = fromPaise(contribPaise);
-    remainingBusinessProfit = fromPaise(rawRealizedProfitPaise - contribPaise);
+  if (!hasUnknownSupplierCost) {
+    sawariyaJiContribution = fromPaise(knownContribPaise);
+    remainingBusinessProfit = fromPaise(rawExpectedProfitPaise - knownContribPaise);
   }
 
   const finalCustomerBilling = fromPaise(finalCustomerBillingPaise);
@@ -243,7 +236,7 @@ export function calculateVisitChittorgarhFinancials(
     sawariyaJiContributionRate: appliedRate,
     sawariyaJiContribution,
     projectedContributionOnFullDelivery: !hasUnknownSupplierCost
-      ? fromPaise(projectedContributionPaise)
+      ? fromPaise(knownContribPaise)
       : null,
     remainingBusinessProfit,
   };

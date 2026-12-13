@@ -112,14 +112,35 @@ function invoiceContributionVector(inv: VisitChittorgarhInvoice | null) {
   }
   const isCancelled = inv.status === 'CANCELLED';
   const f = inv.internalFinancials;
-  const allSupplierConfirmed =
-    f.allSupplierCostsConfirmed ?? (!f.hasUnknownSupplierCost && f.estimatedSupplierCosts === 0);
-  const isFinalized =
-    f.financialFinalizationStatus === 'FINALIZED' ||
-    (f.financialFinalizationStatus === undefined &&
-      allSupplierConfirmed &&
-      inv.serviceCompleted &&
-      inv.balanceDue === 0);
+  const hasKnownSupplierCosts = !f.hasUnknownSupplierCost;
+  const agreedProfitPaise =
+    !isCancelled && hasKnownSupplierCosts
+      ? f.expectedProfit !== null
+        ? toPaise(f.expectedProfit)
+        : toPaise(inv.finalCustomerBilling) - toPaise(f.totalAttributableExpenses)
+      : 0;
+  const isPaid = !isCancelled && hasKnownSupplierCosts && inv.balanceDue === 0;
+  const fallbackContribPaise =
+    !isCancelled && hasKnownSupplierCosts
+      ? f.sawariyaJiContribution !== null
+        ? toPaise(f.sawariyaJiContribution)
+        : f.projectedContributionOnFullDelivery !== null &&
+          f.projectedContributionOnFullDelivery !== undefined
+        ? toPaise(f.projectedContributionOnFullDelivery)
+        : agreedProfitPaise > 0
+        ? Math.round(
+            (agreedProfitPaise *
+              Math.round((inv.partnershipPreview?.appliedContributionRate ?? f.sawariyaJiContributionRate ?? 5) * 100)) /
+              10_000
+          )
+        : 0
+      : 0;
+  const remainingPaise =
+    !isCancelled && hasKnownSupplierCosts
+      ? f.remainingBusinessProfit !== null
+        ? toPaise(f.remainingBusinessProfit)
+        : agreedProfitPaise - fallbackContribPaise
+      : 0;
 
   return {
     totalInvoices: 1,
@@ -135,26 +156,15 @@ function invoiceContributionVector(inv: VisitChittorgarhInvoice | null) {
       ? 0
       : toPaise(f.confirmedSupplierCosts + f.additionalBusinessExpenses),
     estimatedExpPaise: isCancelled ? 0 : toPaise(f.estimatedSupplierCosts),
-    // Strictly exclude unknown/estimated supplier-cost invoices from confirmed profit KPIs
-    expectedProfitPaise:
-      isCancelled || !allSupplierConfirmed || f.expectedProfit === null
-        ? 0
-        : toPaise(f.expectedProfit),
-    realizedProfitPaise:
-      isCancelled || !isFinalized || f.realizedProfit === null ? 0 : toPaise(f.realizedProfit),
-    contributionPaise:
-      isCancelled || !isFinalized || f.sawariyaJiContribution === null
-        ? 0
-        : toPaise(f.sawariyaJiContribution),
-    remainingProfitPaise:
-      isCancelled || !isFinalized || f.remainingBusinessProfit === null
-        ? 0
-        : toPaise(f.remainingBusinessProfit),
+    expectedProfitPaise: agreedProfitPaise,
+    realizedProfitPaise: isPaid ? agreedProfitPaise : 0,
+    contributionPaise: fallbackContribPaise,
+    remainingProfitPaise: remainingPaise,
     supplierPendingPaise: isCancelled ? 0 : toPaise(f.supplierBalancePending),
-    pendingSupplierCostInvoicesCount:
-      !isCancelled && (f.hasUnknownSupplierCost || !allSupplierConfirmed) ? 1 : 0,
-    provisionalInvoicesCount: !isCancelled && !isFinalized ? 1 : 0,
-    provisionalBillingPaise: !isCancelled && !isFinalized ? toPaise(inv.finalCustomerBilling) : 0,
+    pendingSupplierCostInvoicesCount: !isCancelled && f.hasUnknownSupplierCost ? 1 : 0,
+    provisionalInvoicesCount: !isCancelled && f.hasUnknownSupplierCost ? 1 : 0,
+    provisionalBillingPaise:
+      !isCancelled && f.hasUnknownSupplierCost ? toPaise(inv.finalCustomerBilling) : 0,
   };
 }
 
@@ -291,9 +301,77 @@ function docToSummaryResponse(
 }
 
 /**
+ * Authoritatively recomputes `settings/dashboard_summary_*` from all surviving
+ * invoices and customers using integer-paise math and persists the reconciled document.
+ */
+export async function reconcileVisitDashboardSummaryFromSurvivingDocs(
+  repo: VisitChittorgarhRepository,
+  isTest = false
+): Promise<VisitChittorgarhDashboardSummaryDoc> {
+  const empty = createEmptyDashboardSummaryDoc(isTest);
+  const allInvoices: VisitChittorgarhInvoice[] = [];
+  let cursor: string | null = null;
+  do {
+    const page: CursorPageResult<VisitChittorgarhInvoice> =
+      await repo.queryPage<VisitChittorgarhInvoice>({
+        subcollection: 'invoices',
+        pageSize: 50,
+        cursor,
+        includeTest: isTest,
+      });
+    for (const inv of page.items) {
+      if (Boolean(inv.isTest) === isTest) {
+        allInvoices.push(inv);
+      }
+    }
+    cursor = page.nextCursor;
+  } while (cursor);
+
+  const totalCustomers = isTest
+    ? Math.max(0, (await repo.countSubcollection('customers', true)) - (await repo.countSubcollection('customers', false)))
+    : await repo.countSubcollection('customers', false);
+
+  let acc: VisitChittorgarhDashboardSummaryDoc = { ...empty, totalCustomers };
+  for (const inv of allInvoices) {
+    const v = invoiceContributionVector(inv);
+    acc = {
+      ...acc,
+      totalInvoices: acc.totalInvoices + v.totalInvoices,
+      activeInvoices: acc.activeInvoices + v.activeInvoices,
+      cancelledInvoices: acc.cancelledInvoices + v.cancelledInvoices,
+      paidInvoices: acc.paidInvoices + v.paidInvoices,
+      partialInvoices: acc.partialInvoices + v.partialInvoices,
+      unpaidInvoices: acc.unpaidInvoices + v.unpaidInvoices,
+      totalCustomerBillingPaise: acc.totalCustomerBillingPaise + v.billingPaise,
+      totalAmountReceivedPaise: acc.totalAmountReceivedPaise + v.receivedPaise,
+      outstandingReceivablesPaise: acc.outstandingReceivablesPaise + v.outstandingPaise,
+      totalConfirmedExpensesPaise: acc.totalConfirmedExpensesPaise + v.confirmedExpPaise,
+      totalEstimatedExpensesPaise: acc.totalEstimatedExpensesPaise + v.estimatedExpPaise,
+      totalExpectedProfitPaise: acc.totalExpectedProfitPaise + v.expectedProfitPaise,
+      totalRealizedProfitPaise: acc.totalRealizedProfitPaise + v.realizedProfitPaise,
+      totalSawariyaJiContributionPaise: acc.totalSawariyaJiContributionPaise + v.contributionPaise,
+      totalRemainingBusinessProfitPaise:
+        (acc.totalRemainingBusinessProfitPaise || 0) + v.remainingProfitPaise,
+      pendingSupplierBalancePaise: acc.pendingSupplierBalancePaise + v.supplierPendingPaise,
+      pendingSupplierCostInvoicesCount:
+        (acc.pendingSupplierCostInvoicesCount || 0) + v.pendingSupplierCostInvoicesCount,
+      provisionalInvoicesCount: (acc.provisionalInvoicesCount || 0) + v.provisionalInvoicesCount,
+      provisionalBillingPaise: (acc.provisionalBillingPaise || 0) + v.provisionalBillingPaise,
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
+  await repo.runTransaction(async (tx) => {
+    await tx.setDoc(acc);
+  });
+  invalidateVisitSummaryCache();
+  return acc;
+}
+
+/**
  * Spark-tier optimized Dashboard Summary:
  * Fetches 1 pre-aggregated summary doc + 5 most recent invoices via cursor pagination.
- * Never scans the entire invoices collection unless summary doc has not been seeded yet.
+ * Verifies against lightweight live counts and reconciles automatically on any drift or bypassCache.
  */
 export async function getVisitChittorgarhSummary(
   repo: VisitChittorgarhRepository,
@@ -310,79 +388,30 @@ export async function getVisitChittorgarhSummary(
   }
 
   const summaryId = getDashboardSummaryDocId(includeTest);
-  const [summaryDoc, recentPage] = await Promise.all([
+  const [summaryDoc, recentPage, liveInvoiceCount, liveCustomerCount] = await Promise.all([
     repo.getDoc<VisitChittorgarhDashboardSummaryDoc>(summaryId, 'settings'),
     repo.queryPage<VisitChittorgarhInvoice>({
       subcollection: 'invoices',
       pageSize: 5,
       includeTest,
     }),
+    repo.countSubcollection('invoices', includeTest),
+    repo.countSubcollection('customers', includeTest),
   ]);
 
   let resolvedDoc = summaryDoc;
 
-  // Backfill if summary doc doesn't exist yet AND invoices/customers exist
-  if (!resolvedDoc) {
-    const empty = createEmptyDashboardSummaryDoc(includeTest);
-    if (recentPage.items.length === 0) {
-      const custCount = await repo.countSubcollection('customers', includeTest);
-      resolvedDoc = { ...empty, totalCustomers: custCount };
-    } else {
-      // Seed summary cleanly from subcollections
-      const allInvoices: VisitChittorgarhInvoice[] = [];
-      let cursor: string | null = null;
-      do {
-        const page: CursorPageResult<VisitChittorgarhInvoice> =
-          await repo.queryPage<VisitChittorgarhInvoice>({
-            subcollection: 'invoices',
-            pageSize: 50,
-            cursor,
-            includeTest,
-          });
-        allInvoices.push(...page.items);
-        cursor = page.nextCursor;
-      } while (cursor);
-
-      const custCount = await repo.countSubcollection('customers', includeTest);
-      let acc = { ...empty, totalCustomers: custCount };
-      for (const inv of allInvoices) {
-        const v = invoiceContributionVector(inv);
-        acc = {
-          ...acc,
-          totalInvoices: acc.totalInvoices + v.totalInvoices,
-          activeInvoices: acc.activeInvoices + v.activeInvoices,
-          cancelledInvoices: acc.cancelledInvoices + v.cancelledInvoices,
-          paidInvoices: acc.paidInvoices + v.paidInvoices,
-          partialInvoices: acc.partialInvoices + v.partialInvoices,
-          unpaidInvoices: acc.unpaidInvoices + v.unpaidInvoices,
-          totalCustomerBillingPaise: acc.totalCustomerBillingPaise + v.billingPaise,
-          totalAmountReceivedPaise: acc.totalAmountReceivedPaise + v.receivedPaise,
-          outstandingReceivablesPaise: acc.outstandingReceivablesPaise + v.outstandingPaise,
-          totalConfirmedExpensesPaise: acc.totalConfirmedExpensesPaise + v.confirmedExpPaise,
-          totalEstimatedExpensesPaise: acc.totalEstimatedExpensesPaise + v.estimatedExpPaise,
-          totalExpectedProfitPaise: acc.totalExpectedProfitPaise + v.expectedProfitPaise,
-          totalRealizedProfitPaise: acc.totalRealizedProfitPaise + v.realizedProfitPaise,
-          totalSawariyaJiContributionPaise:
-            acc.totalSawariyaJiContributionPaise + v.contributionPaise,
-          totalRemainingBusinessProfitPaise:
-            (acc.totalRemainingBusinessProfitPaise || 0) + v.remainingProfitPaise,
-          pendingSupplierBalancePaise: acc.pendingSupplierBalancePaise + v.supplierPendingPaise,
-          pendingSupplierCostInvoicesCount:
-            (acc.pendingSupplierCostInvoicesCount || 0) + v.pendingSupplierCostInvoicesCount,
-          provisionalInvoicesCount:
-            (acc.provisionalInvoicesCount || 0) + v.provisionalInvoicesCount,
-          provisionalBillingPaise: (acc.provisionalBillingPaise || 0) + v.provisionalBillingPaise,
-        };
-      }
-      resolvedDoc = acc;
-    }
+  if (
+    !resolvedDoc ||
+    options?.bypassCache ||
+    resolvedDoc.totalInvoices !== liveInvoiceCount ||
+    resolvedDoc.totalCustomers !== liveCustomerCount
+  ) {
+    resolvedDoc = await reconcileVisitDashboardSummaryFromSurvivingDocs(repo, includeTest);
   }
 
-  // Keep customer count authoritative when invoices exist if standalone customers were added
-  if (summaryDoc) {
-    // No-op: summaryDoc maintains exact transactional counts in 1 read!
-    void (0 as unknown as VisitChittorgarhCustomer);
-  }
+  // Keep type import referenced cleanly
+  void (0 as unknown as VisitChittorgarhCustomer);
 
   const summary = docToSummaryResponse(resolvedDoc, recentPage.items, repo);
 

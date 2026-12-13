@@ -34,7 +34,8 @@ export function VisitChittorgarhDashboardOverview({
     setDbError('');
     try {
       const res = await fetch(
-        `/api/visit-chittorgarh/summary${forceRefresh ? '?refresh=true' : ''}`
+        `/api/visit-chittorgarh/summary${forceRefresh ? '?refresh=true' : ''}`,
+        { cache: 'no-store' }
       );
       const data = (await res.json().catch(() => null)) as
         | (VisitChittorgarhDashboardSummary & { error?: string })
@@ -52,7 +53,7 @@ export function VisitChittorgarhDashboardOverview({
   }, []);
 
   useEffect(() => {
-    void loadSummary(false);
+    void loadSummary(true);
   }, [loadSummary]);
 
   return (
@@ -114,14 +115,14 @@ export function VisitChittorgarhDashboardOverview({
           accent="emerald"
         />
         <KpiCard
-          title="Confirmed Realized Profit"
-          value={formatINR(summary?.totalRealizedProfit || 0)}
-          subtitle={`Confirmed Expected: ${formatINR(summary?.totalExpectedProfit || 0)} • Remaining: ${formatINR(summary?.totalRemainingBusinessProfit || 0)}`}
+          title="Net Business Profit"
+          value={formatINR(summary?.totalExpectedProfit || 0)}
+          subtitle={`Cash Collected Profit: ${formatINR(summary?.totalRealizedProfit || 0)} • Remaining: ${formatINR(summary?.totalRemainingBusinessProfit || 0)}`}
           accent="blue"
           icon={<TrendingUp className="w-4 h-4 text-blue-600" />}
         />
         <KpiCard
-          title="Finalized Sawariya Ji Contribution"
+          title="Sawariya Ji Contribution"
           value={formatINR(summary?.totalSawariyaJiContribution || 0)}
           subtitle="5% Standard & Authorized Exceptions"
           accent="amber"
@@ -157,7 +158,7 @@ export function VisitChittorgarhDashboardOverview({
         </div>
         <div className="rounded-xl border border-amber-200 bg-amber-50/60 px-4 py-3">
           <span className="text-[10.5px] font-bold uppercase tracking-wider text-amber-900 block">
-            Provisional / Unfinalized
+            Missing Supplier Cost
           </span>
           <span className="text-sm font-extrabold font-mono text-amber-950 mt-0.5 block">
             {summary?.provisionalInvoicesCount || 0} invoice(s) ({formatINR(summary?.provisionalBilling || 0)})

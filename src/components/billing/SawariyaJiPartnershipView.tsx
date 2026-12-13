@@ -199,7 +199,9 @@ export const SawariyaJiPartnershipView: React.FC = () => {
         }
         if (bypassCache) params.set('refresh', 'true');
 
-        const res = await fetch(`/api/partnership/summary?${params.toString()}`);
+        const res = await fetch(`/api/partnership/summary?${params.toString()}`, {
+          cache: 'no-store',
+        });
         const data = (await res.json().catch(() => null)) as
           | (PartnershipSummaryResponse & { error?: string })
           | null;
@@ -300,7 +302,7 @@ export const SawariyaJiPartnershipView: React.FC = () => {
   );
 
   useEffect(() => {
-    void fetchSummary(false);
+    void fetchSummary(true);
   }, [fetchSummary]);
 
   useEffect(() => {
@@ -391,25 +393,21 @@ export const SawariyaJiPartnershipView: React.FC = () => {
       tone: 'text-rose-700',
     },
     {
-      label: 'Total Net Profit',
+      label: 'Total Net Business Profit',
       value: totals ? formatINR(totals.totalNetProfit) : '—',
-      sub: totals
-        ? `Est. on full billing: ${formatINR(totals.totalEstimatedNetProfit)}`
-        : 'Received − Total Costs',
+      sub: 'Agreed Billing − Total Actual Costs',
       tone: totals && totals.totalNetProfit < 0 ? 'text-rose-700' : 'text-emerald-700',
     },
     {
       label: 'Total Sawariya Ji Contribution',
       value: totals ? formatINR(totals.totalSawariyaJiContribution) : '—',
-      sub: totals
-        ? `Provisional Est.: ${formatINR(totals.totalProvisionalContribution)}`
-        : '5% Std / Authorized Exception',
+      sub: '5% Std / Authorized Exception',
       tone: 'text-amber-700',
     },
     {
       label: 'Total Contribution Paid',
       value: totals ? formatINR(totals.totalContributionPaid) : '—',
-      sub: 'Verified authorized disbursements',
+      sub: 'Actual contribution disbursed',
       tone: 'text-emerald-700',
     },
     {
@@ -418,13 +416,13 @@ export const SawariyaJiPartnershipView: React.FC = () => {
       sub:
         totals && totals.totalExcessContribution > 0
           ? `Excess after adj.: ${formatINR(totals.totalExcessContribution)}`
-          : 'Authorized Due − Paid',
+          : 'Outstanding contribution payment',
       tone: 'text-amber-800',
     },
     {
       label: 'Remaining Business Profit',
       value: totals ? formatINR(totals.remainingBusinessProfit) : '—',
-      sub: 'Net Profit − Contribution',
+      sub: 'Net Business Profit − Contribution',
       tone: 'text-[#0F172A]',
     },
   ];
@@ -863,19 +861,15 @@ export const SawariyaJiPartnershipView: React.FC = () => {
                             </td>
                             <td
                               className={`py-2.5 px-3 border-r border-slate-200 text-right font-mono font-semibold ${
-                                row.hasUnknownSupplierCost ||
-                                row.hasEstimatedSupplierCost ||
-                                row.isProfitFinalized === false
+                                row.hasUnknownSupplierCost
                                   ? 'text-amber-800'
                                   : row.netRealizedProfit >= 0
                                   ? 'text-emerald-700'
                                   : 'text-rose-700'
                               }`}
                             >
-                              {row.hasUnknownSupplierCost || row.hasEstimatedSupplierCost
+                              {row.hasUnknownSupplierCost
                                 ? 'Pending Cost'
-                                : row.isProfitFinalized === false
-                                ? 'Not Finalized'
                                 : formatINR(row.netRealizedProfit)}
                             </td>
                             <td className="py-2.5 px-3 border-r border-slate-200 text-center whitespace-nowrap">
@@ -895,20 +889,14 @@ export const SawariyaJiPartnershipView: React.FC = () => {
                             </td>
                             <td className="py-2.5 px-3 border-r border-slate-200 text-right font-mono whitespace-nowrap">
                               <div className="font-bold text-[#B45309]">
-                                {row.contributionStatus === 'PROVISIONAL'
-                                  ? 'Pending'
+                                {row.hasUnknownSupplierCost
+                                  ? 'Pending Cost'
                                   : formatINR(row.actualContributionAmount)}
                               </div>
                               <div className="text-[10.5px] text-slate-500">
                                 Pd: {formatINR(row.contributionPaid)} • Due:{' '}
                                 <strong>{formatINR(row.pendingContribution)}</strong>
                               </div>
-                              {row.contributionStatus === 'PROVISIONAL' &&
-                                row.provisionalContribution > 0 && (
-                                  <div className="text-[10px] text-sky-700">
-                                    Est. on completion: {formatINR(row.provisionalContribution)}
-                                  </div>
-                                )}
                             </td>
                             <td className="py-2.5 px-3 border-r border-slate-200 text-center whitespace-nowrap">
                               <span

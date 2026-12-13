@@ -99,21 +99,21 @@ export async function queryVisitInvoicesPage(
     includeTest,
     filterFn: hasFilter
       ? (inv) => {
-          if (statusFilter !== 'ALL' && inv.status !== statusFilter) return false;
-          if (outstandingOnly && (inv.status === 'CANCELLED' || inv.balanceDue <= 0)) {
-            return false;
-          }
-          if (customerId && inv.customerId !== customerId) return false;
-          if (q) {
-            const match =
-              inv.invoiceNumber.toLowerCase().includes(q) ||
-              inv.customerSnapshot.fullName.toLowerCase().includes(q) ||
-              inv.customerSnapshot.mobileNumber.toLowerCase().includes(q) ||
-              inv.tourDetails.destination.toLowerCase().includes(q);
-            if (!match) return false;
-          }
-          return true;
+        if (statusFilter !== 'ALL' && inv.status !== statusFilter) return false;
+        if (outstandingOnly && (inv.status === 'CANCELLED' || inv.balanceDue <= 0)) {
+          return false;
         }
+        if (customerId && inv.customerId !== customerId) return false;
+        if (q) {
+          const match =
+            inv.invoiceNumber.toLowerCase().includes(q) ||
+            inv.customerSnapshot.fullName.toLowerCase().includes(q) ||
+            inv.customerSnapshot.mobileNumber.toLowerCase().includes(q) ||
+            inv.tourDetails.destination.toLowerCase().includes(q);
+          if (!match) return false;
+        }
+        return true;
+      }
       : undefined,
   });
 
@@ -401,10 +401,10 @@ export async function createOrUpdateVisitInvoice(
       calc.amountReceived <= 0
         ? 'PAYMENT_NOT_RECEIVED'
         : calc.balanceDue === 0
-        ? 'FULL_PAYMENT_RECEIVED'
-        : parsed.customerPayment.paymentStage === 'PAYMENT_NOT_RECEIVED'
-        ? 'ADVANCE_RECEIVED'
-        : parsed.customerPayment.paymentStage;
+          ? 'FULL_PAYMENT_RECEIVED'
+          : parsed.customerPayment.paymentStage === 'PAYMENT_NOT_RECEIVED'
+            ? 'ADVANCE_RECEIVED'
+            : parsed.customerPayment.paymentStage;
 
     if (calc.amountReceived > 0) {
       const paymentDoc: VisitChittorgarhPaymentDoc = {
@@ -635,14 +635,14 @@ export async function createOrUpdateVisitInvoice(
     });
     createdDocIds.push(`contributions/${syncedContrib.contributionDoc.id}`);
 
-    const isFinalized = calc.financialFinalizationStatus === 'FINALIZED';
+    const hasKnownCosts = !calc.hasUnknownSupplierCost;
     const invoice: VisitChittorgarhInvoice = {
       ...baseInvoice,
       internalFinancials: {
         ...baseInvoice.internalFinancials,
         sawariyaJiContributionRate: syncedContrib.partnershipPreview.appliedContributionRate ?? 5,
-        sawariyaJiContribution: isFinalized ? syncedContrib.actualContributionAmount : null,
-        remainingBusinessProfit: isFinalized ? syncedContrib.remainingBusinessProfit : null,
+        sawariyaJiContribution: hasKnownCosts ? syncedContrib.actualContributionAmount : null,
+        remainingBusinessProfit: hasKnownCosts ? syncedContrib.remainingBusinessProfit : null,
       },
       partnershipPreview: syncedContrib.partnershipPreview,
     };

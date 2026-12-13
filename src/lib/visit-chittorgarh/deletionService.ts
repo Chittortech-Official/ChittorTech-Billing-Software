@@ -3,8 +3,14 @@ import {
   createEmptySummaryDoc,
   normalizeLegacyContributionStatus,
 } from '../partnership/calculator.ts';
-import { invalidatePartnershipSummaryCache } from '../partnership/partnershipStore.ts';
-import { normalizeVisitContributionToPartnership } from '../partnership/repository.ts';
+import {
+  invalidatePartnershipSummaryCache,
+  reconcilePartnershipSummaryFromSurvivingDocs,
+} from '../partnership/partnershipStore.ts';
+import {
+  createVisitPartnershipAdapter,
+  normalizeVisitContributionToPartnership,
+} from '../partnership/repository.ts';
 import type {
   PartnershipContributionRecord,
   PartnershipSummaryDoc,
@@ -19,6 +25,7 @@ import {
   applyCustomerDeltaInTx,
   applyInvoiceDeltaInTx,
   invalidateVisitSummaryCache,
+  reconcileVisitDashboardSummaryFromSurvivingDocs,
 } from './summaryService.ts';
 import type {
   VisitChittorgarhContributionDoc,
@@ -540,6 +547,17 @@ export async function deleteVisitInvoicePermanently(
   // Clean up deprecated Visit Chittorgarh audit_logs subcollection documents
   const purgedAuditLogsCount = await purgeVisitAuditLogs(repo);
 
+  // Authoritatively reconcile persisted summary docs from surviving records (eliminates any prior drift)
+  if (!txResult.deduplicated) {
+    await Promise.all([
+      reconcileVisitDashboardSummaryFromSurvivingDocs(repo, isTest),
+      reconcilePartnershipSummaryFromSurvivingDocs(
+        createVisitPartnershipAdapter(repo),
+        isTest
+      ),
+    ]);
+  }
+
   invalidateVisitSummaryCache();
   invalidatePartnershipSummaryCache();
 
@@ -749,6 +767,23 @@ export async function deleteVisitCustomerPermanently(
   });
 
   const purgedAuditLogsCount = await purgeVisitAuditLogs(repo);
+
+  // Authoritatively reconcile persisted summary docs from surviving records across both partitions touched
+  if (!txResult.deduplicated) {
+    const affectedTestFlags = Array.from(
+      new Set<boolean>([
+        isTest,
+        ...cascades.map((c) => Boolean(c.invoice.isTest)),
+      ])
+    );
+    const adapter = createVisitPartnershipAdapter(repo);
+    for (const flag of affectedTestFlags) {
+      await Promise.all([
+        reconcileVisitDashboardSummaryFromSurvivingDocs(repo, flag),
+        reconcilePartnershipSummaryFromSurvivingDocs(adapter, flag),
+      ]);
+    }
+  }
 
   invalidateVisitSummaryCache();
   invalidatePartnershipSummaryCache();

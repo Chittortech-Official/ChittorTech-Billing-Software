@@ -25,7 +25,9 @@ export async function GET(req: NextRequest) {
 
     const repo = getVisitChittorgarhRepository();
     const summary = await getVisitChittorgarhSummary(repo, { includeTest, bypassCache });
-    return NextResponse.json(summary);
+    return NextResponse.json(summary, {
+      headers: { 'Cache-Control': 'no-store, max-age=0' },
+    });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Failed to load Visit Chittorgarh summary';
     return NextResponse.json(

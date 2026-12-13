@@ -14,6 +14,10 @@ import type {
   VisitChittorgarhInvoice,
   VisitChittorgarhPartnershipSummaryDoc,
 } from '../visit-chittorgarh/types.ts';
+import {
+  computePartnershipMetrics,
+  normalizeLegacyContributionStatus,
+} from './calculator.ts';
 import type {
   PartnershipAuditDoc,
   PartnershipBusinessId,
@@ -140,10 +144,41 @@ export function normalizeVisitContributionToPartnership(
 ): PartnershipContributionRecord {
   const stdRate = 5 as const;
   const appliedRate = doc.appliedContributionRate ?? doc.contributionRate ?? 5;
-  const stdAmt = doc.standardContributionAmount ?? doc.calculatedContribution ?? 0;
-  const actAmt = doc.actualContributionAmount ?? doc.calculatedContribution ?? 0;
-  const status =
+  const rawStatus =
     doc.contributionStatus === 'PARTIAL' ? 'PARTIALLY_PAID' : doc.contributionStatus;
+
+  // Normalize un-migrated historical PROVISIONAL contribution docs whose supplier costs ARE known
+  // directly from agreed billing and actual costs without mutating persisted Firestore records unprompted.
+  const canDeriveKnownProfit =
+    doc.projectStatus !== 'CANCELLED' &&
+    !doc.hasUnknownSupplierCost &&
+    rawStatus === 'PROVISIONAL';
+
+  const derived = canDeriveKnownProfit
+    ? computePartnershipMetrics({
+        agreedBillingAmount: doc.agreedBillingAmount ?? 0,
+        amountReceived: doc.amountReceived ?? 0,
+        supplierCosts: doc.supplierCosts ?? 0,
+        additionalExpenses: doc.additionalExpenses ?? 0,
+        contributionPaid: doc.contributionPaid ?? 0,
+        manualAdjustment: doc.manualAdjustment ?? 0,
+        appliedContributionRate: appliedRate,
+        isExceptionalRate: Boolean(doc.isExceptionalRate ?? appliedRate < stdRate),
+        isFinalized: true,
+        isCancelled: false,
+        hasPreviousAdjustment: Boolean(doc.manualAdjustment),
+        hasUnknownSupplierCost: false,
+        hasEstimatedSupplierCost: Boolean(doc.hasEstimatedSupplierCost),
+      })
+    : null;
+
+  const stdAmt =
+    derived?.standardContributionAmount ?? doc.standardContributionAmount ?? doc.calculatedContribution ?? 0;
+  const actAmt =
+    derived?.actualContributionAmount ?? doc.actualContributionAmount ?? doc.calculatedContribution ?? 0;
+  const status = derived
+    ? derived.contributionStatus
+    : normalizeLegacyContributionStatus(rawStatus);
 
   return {
     id: doc.id,
@@ -166,8 +201,10 @@ export function normalizeVisitContributionToPartnership(
     supplierCosts: doc.supplierCosts ?? 0,
     additionalExpenses: doc.additionalExpenses ?? 0,
     totalExpenses: doc.totalExpenses ?? (doc.supplierCosts ?? 0) + (doc.additionalExpenses ?? 0),
-    estimatedNetProfit: doc.estimatedNetProfit ?? doc.netRealizedProfit ?? 0,
-    netRealizedProfit: doc.netRealizedProfit ?? 0,
+    estimatedNetProfit:
+      derived?.estimatedNetProfit ?? doc.estimatedNetProfit ?? doc.netRealizedProfit ?? 0,
+    netRealizedProfit:
+      derived?.netRealizedProfit ?? doc.netRealizedProfit ?? 0,
     contributionRate: appliedRate,
     standardContributionRate: stdRate,
     appliedContributionRate: appliedRate,
@@ -180,19 +217,36 @@ export function normalizeVisitContributionToPartnership(
     authorizedAt: doc.authorizedAt,
     contributionRateHistory: doc.contributionRateHistory,
     provisionalStandardContribution:
-      doc.provisionalStandardContribution ?? doc.provisionalContribution ?? stdAmt,
-    provisionalContribution: doc.provisionalContribution ?? actAmt,
+      derived?.provisionalStandardContribution ??
+      doc.provisionalStandardContribution ??
+      doc.provisionalContribution ??
+      stdAmt,
+    provisionalContribution:
+      derived?.provisionalContribution ?? doc.provisionalContribution ?? actAmt,
     calculatedContribution: actAmt,
-    manualAdjustment: doc.manualAdjustment ?? 0,
-    effectiveContributionLiability: doc.effectiveContributionLiability ?? actAmt,
-    contributionPaid: doc.contributionPaid ?? 0,
+    manualAdjustment: derived?.manualAdjustment ?? doc.manualAdjustment ?? 0,
+    effectiveContributionLiability:
+      derived?.effectiveContributionLiability ?? doc.effectiveContributionLiability ?? actAmt,
+    contributionPaid: derived?.contributionPaid ?? doc.contributionPaid ?? 0,
     pendingContribution:
-      doc.pendingContribution ?? Math.max(0, actAmt - (doc.contributionPaid ?? 0)),
+      derived?.pendingContribution ??
+      doc.pendingContribution ??
+      Math.max(0, actAmt - (doc.contributionPaid ?? 0)),
     excessContribution:
-      doc.excessContribution ?? Math.max(0, (doc.contributionPaid ?? 0) - actAmt),
-    remainingBusinessProfit: doc.remainingBusinessProfit ?? doc.netRealizedProfit - actAmt,
+      derived?.excessContribution ??
+      doc.excessContribution ??
+      Math.max(0, (doc.contributionPaid ?? 0) - actAmt),
+    remainingBusinessProfit:
+      derived?.remainingBusinessProfit ??
+      doc.remainingBusinessProfit ??
+      (doc.netRealizedProfit - actAmt),
     contributionStatus: status,
-    eligibleForFinalization: doc.eligibleForFinalization,
+    eligibleForFinalization: derived?.eligibleForFinalization ?? doc.eligibleForFinalization,
+    hasUnknownSupplierCost: Boolean(doc.hasUnknownSupplierCost),
+    hasEstimatedSupplierCost: Boolean(doc.hasEstimatedSupplierCost),
+    isProfitFinalized: derived ? derived.isProfitFinalized : doc.isProfitFinalized,
+    finalizedNetProfit: derived ? derived.finalizedNetProfit : doc.finalizedNetProfit,
+    financialFinalizationStatus: doc.financialFinalizationStatus,
     adjustmentNote: doc.adjustmentNote,
     lastPaymentDate: doc.lastPaymentDate,
     isTest: doc.isTest,

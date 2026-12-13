@@ -156,13 +156,7 @@ export async function syncVisitContributionInTx(
           invoice.internalFinancials.estimatedSupplierCosts > 0
       );
 
-  const isFinalizedBooking = Boolean(
-    invoice.serviceCompleted &&
-      !hasUnknownSupplierCost &&
-      !hasEstimatedSupplierCost &&
-      invoice.balanceDue === 0 &&
-      invoice.status !== 'CANCELLED'
-  );
+  const isKnownCostBooking = Boolean(!hasUnknownSupplierCost && invoice.status !== 'CANCELLED');
 
   const metrics = computePartnershipMetrics({
     agreedBillingAmount: billingAmount,
@@ -173,7 +167,7 @@ export async function syncVisitContributionInTx(
     manualAdjustment: priorAdjustment,
     appliedContributionRate: validatedRate.appliedContributionRate,
     isExceptionalRate: validatedRate.isExceptionalRate,
-    isFinalized: isFinalizedBooking,
+    isFinalized: isKnownCostBooking,
     isCancelled: Boolean(isCancel || invoice.status === 'CANCELLED'),
     hasPreviousAdjustment,
     hasUnknownSupplierCost,

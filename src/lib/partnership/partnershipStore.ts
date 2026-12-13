@@ -111,50 +111,51 @@ async function fetchAllFilteredFromAdapter<T extends ChittorTechPartnershipDoc |
   return { items: collected, truncated };
 }
 
-async function readOrBackfillSummaryDoc(
+/**
+ * Authoritatively recomputes `settings/partnership_summary_*` directly from
+ * surviving contribution records using integer-paise arithmetic.
+ */
+export async function reconcilePartnershipSummaryFromSurvivingDocs(
   adapter: PartnershipWorkspaceAdapter,
-  isTest: boolean
+  isTest = false
 ): Promise<PartnershipSummaryDoc> {
-  const existing = await adapter.getSummaryDoc(isTest);
-  if (existing) {
-    return existing;
-  }
-
-  // Only inspect contributions once if summary doc hasn't been initialized yet
-  const probe = await adapter.queryPage({
-    subcollection: 'contributions',
-    pageSize: 1,
-    includeTest: isTest,
-  });
-
-  const empty = createEmptySummaryDoc(adapter.businessId, isTest);
-  if (probe.items.length === 0) {
-    return empty;
-  }
-
   const { items } = await fetchAllFilteredFromAdapter(adapter, 'contributions', {
     includeTest: isTest,
     maxRows: 5000,
     filterFn: (doc) => Boolean((doc as { isTest?: boolean }).isTest) === isTest,
   });
 
-  let acc = empty;
+  let acc = createEmptySummaryDoc(adapter.businessId, isTest);
   for (const raw of items) {
     acc = applyContributionSummaryDelta(acc, null, asContributionRecord(raw));
   }
 
-  // Persist backfill so next read costs 1 read
   try {
     await adapter.runTransaction(async (tx) => {
-      const check = await tx.getSummary(isTest);
-      if (!check) {
-        await tx.setDoc(acc);
-      }
+      await tx.setDoc(acc);
     });
   } catch {
-    // Non-fatal: still return accurate computed summary
+    // Non-fatal fallback: still return exact reconciled totals
   }
+  invalidatePartnershipSummaryCache();
   return acc;
+}
+
+async function readOrBackfillSummaryDoc(
+  adapter: PartnershipWorkspaceAdapter,
+  isTest: boolean,
+  forceReconcile = false
+): Promise<PartnershipSummaryDoc> {
+  const [existing, actualCount] = await Promise.all([
+    adapter.getSummaryDoc(isTest),
+    adapter.countSubcollection('contributions', isTest),
+  ]);
+
+  if (existing && !forceReconcile && existing.totalProjectsCount === actualCount) {
+    return existing;
+  }
+
+  return reconcilePartnershipSummaryFromSurvivingDocs(adapter, isTest);
 }
 
 export async function getPartnershipSummary(
@@ -185,9 +186,10 @@ export async function getPartnershipSummary(
   let ctKpi: PartnershipKpiTotals;
 
   if (rangePreset === 'ALL_TIME' && !resolved.fromDate && !resolved.toDate) {
+    const forceRec = Boolean(options?.bypassCache);
     const [vcDoc, ctDoc] = await Promise.all([
-      readOrBackfillSummaryDoc(adapters.visit_chittorgarh, includeTest),
-      readOrBackfillSummaryDoc(adapters.chittortech, includeTest),
+      readOrBackfillSummaryDoc(adapters.visit_chittorgarh, includeTest, forceRec),
+      readOrBackfillSummaryDoc(adapters.chittortech, includeTest, forceRec),
     ]);
     vcKpi = summaryDocToKpiTotals(vcDoc);
     ctKpi = summaryDocToKpiTotals(ctDoc);

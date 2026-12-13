@@ -302,20 +302,18 @@ export function SawariyaJiConfirmationModal({
             <div>
               <span className="text-[10.5px] text-slate-500 block">Standard 5% Contribution</span>
               <strong className="font-mono text-sm text-[#B45309]">
-                {hasUnknownSupplierCost || hasEstimatedSupplierCost || !serviceCompleted
-                  ? 'Pending Calculation'
+                {hasUnknownSupplierCost
+                  ? 'Pending Supplier Cost'
                   : formatINR(metrics.stdContribution)}
               </strong>
             </div>
           </div>
 
-          {(hasUnknownSupplierCost || hasEstimatedSupplierCost || !serviceCompleted) && (
+          {hasUnknownSupplierCost && (
             <div className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-[11.5px] text-amber-950">
-              {hasUnknownSupplierCost
-                ? `${pendingSupplierCostCount} service(s) still have unknown/pending supplier costs. Authorize your contribution rate policy now (defaults strictly to 5%); actual rupee liability stays Pending until all supplier costs & delivery are confirmed.`
-                : hasEstimatedSupplierCost
-                ? 'One or more supplier costs are Estimated only. Authorize your contribution rate policy now; final contribution will be calculated automatically once supplier costs are confirmed.'
-                : 'Services are marked not yet completed. Authorized contribution will remain Provisional until completion and payment settlement.'}
+              {pendingSupplierCostCount} service(s) still have unknown/pending supplier costs.
+              Authorize your contribution rate policy now (defaults strictly to 5%); actual
+              rupee liability stays Pending until supplier costs are entered.
             </div>
           )}
 

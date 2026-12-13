@@ -227,54 +227,44 @@ export function computePartnershipMetrics(
     };
   }
 
-  const hasPendingOrEstimatedCost = Boolean(
-    input.hasUnknownSupplierCost || input.hasEstimatedSupplierCost
-  );
   const estimatedProfitPaise = agreedPaise - totalExpensesPaise;
   const realizedProfitPaise = receivedPaise - totalExpensesPaise;
 
-  const provisionalStdPaise = input.hasUnknownSupplierCost
-    ? 0
-    : calculateContributionPaiseForProfit(estimatedProfitPaise, PARTNERSHIP_COMMITMENT_RATE);
-  const provisionalActualPaise = input.hasUnknownSupplierCost
-    ? 0
-    : calculateContributionPaiseForProfit(estimatedProfitPaise, appliedRate);
+  // Whenever supplier costs are entered (!hasUnknownSupplierCost), immediately compute
+  // Net Business Profit, Sawariya Ji Contribution, and Remaining Business Profit from agreed values.
+  // Keep genuinely missing historical unknown (`null`) supplier costs pending rather than assuming ₹0.
+  const canCalculateAgreed = !input.hasUnknownSupplierCost;
 
-  const canConfirmRealized = Boolean(input.isFinalized && !hasPendingOrEstimatedCost);
-  const confirmedStdPaise = canConfirmRealized
-    ? calculateContributionPaiseForProfit(realizedProfitPaise, PARTNERSHIP_COMMITMENT_RATE)
+  const provisionalStdPaise = canCalculateAgreed
+    ? calculateContributionPaiseForProfit(estimatedProfitPaise, PARTNERSHIP_COMMITMENT_RATE)
     : 0;
-  const confirmedActualPaise = canConfirmRealized
-    ? calculateContributionPaiseForProfit(realizedProfitPaise, appliedRate)
+  const provisionalActualPaise = canCalculateAgreed
+    ? calculateContributionPaiseForProfit(estimatedProfitPaise, appliedRate)
     : 0;
+
+  const confirmedStdPaise = canCalculateAgreed ? provisionalStdPaise : 0;
+  const confirmedActualPaise = canCalculateAgreed ? provisionalActualPaise : 0;
 
   const effectiveLiabilityPaise = Math.max(0, confirmedActualPaise + manualAdjPaise);
   const pendingPaise = Math.max(0, effectiveLiabilityPaise - paidPaise);
   const excessPaise = Math.max(0, paidPaise - effectiveLiabilityPaise);
-  const remainingProfitPaise = canConfirmRealized ? realizedProfitPaise - confirmedActualPaise : 0;
+  const remainingProfitPaise = canCalculateAgreed ? estimatedProfitPaise - confirmedActualPaise : 0;
 
   let status: PartnershipContributionStatus;
   if (excessPaise > 0 || (input.hasPreviousAdjustment && manualAdjPaise !== 0)) {
     status = 'ADJUSTED';
   } else if (paidPaise > 0 && effectiveLiabilityPaise > 0) {
     status = pendingPaise === 0 ? 'PAID' : 'PARTIALLY_PAID';
-  } else if (hasPendingOrEstimatedCost) {
-    // Unknown or estimated supplier costs ALWAYS stay PROVISIONAL (never finalized as ₹0/NOT_APPLICABLE)
+  } else if (!canCalculateAgreed) {
+    // Genuinely missing supplier costs stay PROVISIONAL
     status = 'PROVISIONAL';
-  } else if (
-    !canConfirmRealized ||
-    (agreedPaise > receivedPaise && estimatedProfitPaise > 0 && confirmedActualPaise === 0)
-  ) {
-    status = estimatedProfitPaise > 0 || realizedProfitPaise > 0 ? 'PROVISIONAL' : 'NOT_APPLICABLE';
   } else if (effectiveLiabilityPaise <= 0) {
     status = 'NOT_APPLICABLE';
-  } else if (agreedPaise > receivedPaise && realizedProfitPaise > 0) {
-    status = 'PROVISIONAL';
   } else {
     status = 'PENDING';
   }
 
-  const isProfitFinalized = Boolean(canConfirmRealized && status !== 'PROVISIONAL');
+  const isProfitFinalized = Boolean(canCalculateAgreed);
 
   return {
     agreedBillingAmount: fromPaise(agreedPaise),
@@ -282,8 +272,8 @@ export function computePartnershipMetrics(
     supplierCosts: fromPaise(supplierPaise),
     additionalExpenses: fromPaise(additionalExpPaise),
     totalExpenses: fromPaise(totalExpensesPaise),
-    estimatedNetProfit: input.hasUnknownSupplierCost ? 0 : fromPaise(estimatedProfitPaise),
-    netRealizedProfit: hasPendingOrEstimatedCost ? 0 : fromPaise(realizedProfitPaise),
+    estimatedNetProfit: canCalculateAgreed ? fromPaise(estimatedProfitPaise) : 0,
+    netRealizedProfit: canCalculateAgreed ? fromPaise(estimatedProfitPaise) : 0,
     standardContributionRate: 5,
     appliedContributionRate: appliedRate,
     isExceptionalRate,
@@ -299,11 +289,11 @@ export function computePartnershipMetrics(
     excessContribution: fromPaise(excessPaise),
     remainingBusinessProfit: isProfitFinalized ? fromPaise(remainingProfitPaise) : 0,
     contributionStatus: status,
-    eligibleForFinalization: Boolean(canConfirmRealized && realizedProfitPaise > 0),
+    eligibleForFinalization: Boolean(canCalculateAgreed && estimatedProfitPaise > 0),
     hasUnknownSupplierCost: Boolean(input.hasUnknownSupplierCost),
     hasEstimatedSupplierCost: Boolean(input.hasEstimatedSupplierCost),
     isProfitFinalized,
-    finalizedNetProfit: isProfitFinalized ? fromPaise(realizedProfitPaise) : null,
+    finalizedNetProfit: isProfitFinalized ? fromPaise(estimatedProfitPaise) : null,
   };
 }
 
@@ -396,7 +386,8 @@ function contributionVector(doc: PartnershipContributionRecord | null) {
   const st = normalizeLegacyContributionStatus(doc.contributionStatus);
   const isCompleted = doc.projectStatus === 'COMPLETED';
   const isCancelled = doc.projectStatus === 'CANCELLED';
-  const isProvisional = st === 'PROVISIONAL' || Boolean(doc.hasUnknownSupplierCost || doc.hasEstimatedSupplierCost);
+  const isUnknownCost = Boolean(doc.hasUnknownSupplierCost);
+  const isProvisional = st === 'PROVISIONAL' && isUnknownCost;
   const isExceptional = Boolean(doc.isExceptionalRate);
   const stdAmt = doc.standardContributionAmount ?? doc.calculatedContribution ?? 0;
 
@@ -415,9 +406,11 @@ function contributionVector(doc: PartnershipContributionRecord | null) {
     totalAdditionalExpensesPaise: isCancelled ? 0 : toPaise(doc.additionalExpenses || 0),
     totalExpensesPaise: isCancelled ? 0 : toPaise(doc.totalExpenses || 0),
     totalEstimatedProfitPaise:
-      isCancelled || doc.hasUnknownSupplierCost ? 0 : toPaise(doc.estimatedNetProfit || 0),
+      isCancelled || isUnknownCost ? 0 : toPaise(doc.estimatedNetProfit || 0),
     totalRealizedProfitPaise:
-      isCancelled || isProvisional ? 0 : toPaise(doc.finalizedNetProfit ?? doc.netRealizedProfit ?? 0),
+      isCancelled || isProvisional
+        ? 0
+        : toPaise(doc.finalizedNetProfit ?? doc.estimatedNetProfit ?? doc.netRealizedProfit ?? 0),
     totalProvisionalContributionPaise: isCancelled ? 0 : toPaise(doc.provisionalContribution || 0),
     totalCalculatedContributionPaise: isCancelled
       ? 0
@@ -437,7 +430,7 @@ function contributionVector(doc: PartnershipContributionRecord | null) {
 export function applyContributionSummaryDelta(
   current: PartnershipSummaryDoc,
   prev: PartnershipContributionRecord | null,
-  next: PartnershipContributionRecord
+  next: PartnershipContributionRecord | null
 ): PartnershipSummaryDoc {
   const p = contributionVector(prev);
   const n = contributionVector(next);

@@ -462,7 +462,7 @@ export function VisitChittorgarhInvoicesView({
                     <th className="py-3 px-4">Customer &amp; Tour</th>
                     <th className="py-3 px-4 text-right">Customer Bill</th>
                     <th className="py-3 px-4 text-right">Received / Bal</th>
-                    <th className="py-3 px-4 text-right">Realized Profit</th>
+                    <th className="py-3 px-4 text-right">Net Business Profit</th>
                     <th className="py-3 px-4 text-right">Sawariya Ji Contrib.</th>
                     <th className="py-3 px-4 text-center">Status</th>
                     <th className="py-3 px-4 text-right">Actions</th>
@@ -498,27 +498,90 @@ export function VisitChittorgarhInvoicesView({
                         </div>
                       </td>
                       <td className="py-3 px-4 text-right font-mono font-bold text-slate-800 align-top">
-                        {inv.internalFinancials.realizedProfit !== null ? (
-                          formatINR(inv.internalFinancials.realizedProfit)
-                        ) : (
-                          <span className="text-[11px] font-sans font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full">
-                            Not finalized
-                          </span>
-                        )}
+                        {(() => {
+                          const f = inv.internalFinancials;
+                          if (inv.status === 'CANCELLED') {
+                            return <span className="text-slate-400">{formatINR(0)}</span>;
+                          }
+                          const agreedProfit =
+                            f.expectedProfit !== null
+                              ? f.expectedProfit
+                              : !f.hasUnknownSupplierCost
+                              ? fromPaise(
+                                  toPaise(inv.finalCustomerBilling) -
+                                    toPaise(f.totalAttributableExpenses)
+                                )
+                              : null;
+                          if (agreedProfit === null) {
+                            return (
+                              <span className="text-[11px] font-sans font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full">
+                                Supplier Cost Missing
+                              </span>
+                            );
+                          }
+                          return (
+                            <div>
+                              <div
+                                className={
+                                  agreedProfit >= 0 ? 'text-emerald-700' : 'text-red-700'
+                                }
+                              >
+                                {formatINR(agreedProfit)}
+                              </div>
+                              {inv.balanceDue > 0 && (
+                                <div className="text-[10px] font-sans text-amber-700 font-semibold">
+                                  Due: {formatINR(inv.balanceDue)}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </td>
                       <td className="py-3 px-4 text-right font-mono font-bold text-amber-700 align-top">
-                        {inv.internalFinancials.sawariyaJiContribution !== null ? (
-                          <div>
-                            <div>{formatINR(inv.internalFinancials.sawariyaJiContribution)}</div>
-                            <div className="text-[10px] font-sans text-slate-500">
-                              Rate: {inv.partnershipPreview?.appliedContributionRate ?? inv.internalFinancials.sawariyaJiContributionRate ?? 5}%
+                        {(() => {
+                          const f = inv.internalFinancials;
+                          if (inv.status === 'CANCELLED') {
+                            return <span className="text-slate-400">{formatINR(0)}</span>;
+                          }
+                          const rate =
+                            inv.partnershipPreview?.appliedContributionRate ??
+                            f.sawariyaJiContributionRate ??
+                            5;
+                          const agreedProfit =
+                            f.expectedProfit !== null
+                              ? f.expectedProfit
+                              : !f.hasUnknownSupplierCost
+                              ? fromPaise(
+                                  toPaise(inv.finalCustomerBilling) -
+                                    toPaise(f.totalAttributableExpenses)
+                                )
+                              : null;
+                          const contribAmt =
+                            f.sawariyaJiContribution !== null
+                              ? f.sawariyaJiContribution
+                              : agreedProfit !== null
+                              ? agreedProfit > 0
+                                ? fromPaise(
+                                    Math.round((toPaise(agreedProfit) * Math.round(rate * 100)) / 10_000)
+                                  )
+                                : 0
+                              : null;
+                          if (contribAmt === null) {
+                            return (
+                              <span className="text-[11px] font-sans font-semibold text-amber-800">
+                                Pending Cost
+                              </span>
+                            );
+                          }
+                          return (
+                            <div>
+                              <div>{formatINR(contribAmt)}</div>
+                              <div className="text-[10px] font-sans text-slate-500">
+                                Rate: {rate}% • {inv.partnershipPreview?.contributionStatus === 'PAID' ? 'Paid' : 'Unpaid'}
+                              </div>
                             </div>
-                          </div>
-                        ) : (
-                          <span className="text-[11px] font-sans font-semibold text-amber-800">
-                            Pending
-                          </span>
-                        )}
+                          );
+                        })()}
                       </td>
                       <td className="py-3 px-4 text-center align-top">
                         <span

@@ -111,19 +111,23 @@ export function InternalProfitStatement({ invoice }: InternalProfitStatementProp
           <Row label="Supplier Amount Paid" value={formatINR(f.totalSupplierAmountPaid)} />
           <Row label="Supplier Balance Pending" value={formatINR(f.supplierBalancePending)} />
           <Row
-            label="Expected Profit (Full Bill)"
+            label="Net Business Profit (Agreed)"
             value={
               f.expectedProfit !== null
                 ? formatINR(f.expectedProfit)
-                : f.estimatedExpectedProfit !== null && f.estimatedExpectedProfit !== undefined
-                ? `${formatINR(f.estimatedExpectedProfit)} (Estimated)`
                 : 'Pending supplier cost confirmation'
             }
             bold
           />
           <Row
-            label="Realized Profit (Actual Cash/UPI)"
-            value={f.realizedProfit !== null ? formatINR(f.realizedProfit) : 'Not finalized'}
+            label="Realized Cash Profit (Collected)"
+            value={
+              f.realizedProfit !== null
+                ? formatINR(f.realizedProfit)
+                : invoice.balanceDue > 0
+                ? 'Awaiting full customer balance'
+                : 'Pending supplier cost confirmation'
+            }
             bold
           />
           <Row
@@ -131,9 +135,9 @@ export function InternalProfitStatement({ invoice }: InternalProfitStatementProp
             value={
               f.sawariyaJiContribution !== null
                 ? `${formatINR(f.sawariyaJiContribution)} (${
-                    f.eligibleForContribution ? 'Eligible' : 'Finalized Zero Profit/Loss'
+                    f.eligibleForContribution ? 'Calculated' : 'Zero Profit/Loss'
                   })`
-                : 'Pending calculation'
+                : 'Pending supplier cost confirmation'
             }
             bold
           />
@@ -142,7 +146,7 @@ export function InternalProfitStatement({ invoice }: InternalProfitStatementProp
             value={
               f.remainingBusinessProfit !== null
                 ? formatINR(f.remainingBusinessProfit)
-                : 'Not finalized'
+                : 'Pending supplier cost confirmation'
             }
             bold
           />

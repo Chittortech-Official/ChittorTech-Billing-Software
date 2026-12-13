@@ -80,8 +80,6 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    const previewDelete = searchParams.get('previewDelete') === 'true';
-
     if (previewDelete && id) {
       const impact = await getInvoiceDeleteImpactPreview(repo, id);
       if (!impact) {

@@ -48,21 +48,51 @@ function summarizeCustomerSafeDetails(line: CalculatedServiceLine): string {
 
 function resolveDisplayedPaymentStatus(
   invoice: CustomerFacingVisitInvoice | VisitChittorgarhInvoice
-): { label: string; styleClass: string } {
+): { label: string; styleClass: string; bgHex: string; borderHex: string; textHex: string } {
   if (invoice.status === 'CANCELLED') {
-    return { label: 'CANCELLED', styleClass: 'bg-red-50 text-red-800 border-red-300' };
+    return {
+      label: 'CANCELLED',
+      styleClass: 'bg-red-50 text-red-800 border-red-300',
+      bgHex: '#FEF2F2',
+      borderHex: '#FCA5A5',
+      textHex: '#991B1B',
+    };
   }
   // Never show PAID for a zero-value invoice draft
   if (invoice.finalCustomerBilling <= 0 || invoice.status === 'DRAFT') {
-    return { label: 'DRAFT', styleClass: 'bg-slate-100 text-slate-700 border-slate-300' };
+    return {
+      label: 'DRAFT',
+      styleClass: 'bg-slate-100 text-slate-700 border-slate-300',
+      bgHex: '#F1F5F9',
+      borderHex: '#CBD5E1',
+      textHex: '#334155',
+    };
   }
   if (invoice.amountReceived >= invoice.finalCustomerBilling || invoice.status === 'PAID') {
-    return { label: 'PAID', styleClass: 'bg-emerald-50 text-emerald-800 border-emerald-300' };
+    return {
+      label: 'PAID',
+      styleClass: 'bg-emerald-50 text-emerald-800 border-emerald-300',
+      bgHex: '#ECFDF5',
+      borderHex: '#6EE7B7',
+      textHex: '#065F46',
+    };
   }
   if (invoice.amountReceived > 0 || invoice.status === 'PARTIAL') {
-    return { label: 'PARTIALLY PAID', styleClass: 'bg-amber-50 text-amber-800 border-amber-300' };
+    return {
+      label: 'PARTIALLY PAID',
+      styleClass: 'bg-amber-50 text-amber-800 border-amber-300',
+      bgHex: '#FFFBEB',
+      borderHex: '#FCD34D',
+      textHex: '#92400E',
+    };
   }
-  return { label: 'UNPAID', styleClass: 'bg-rose-50 text-rose-800 border-rose-300' };
+  return {
+    label: 'UNPAID',
+    styleClass: 'bg-rose-50 text-rose-800 border-rose-300',
+    bgHex: '#FFF1F2',
+    borderHex: '#FDA4AF',
+    textHex: '#9F1239',
+  };
 }
 
 interface VisitChittorgarhInvoiceTemplateProps {
@@ -140,9 +170,19 @@ export function VisitChittorgarhInvoiceTemplate({
                 {formatDateDDMMYYYY(invoice.issueDate)}
               </span>
             </div>
-            <div className="mt-2 inline-block">
+            <div className="mt-2 flex justify-end">
               <span
-                className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${statusDisplay.styleClass}`}
+                style={{
+                  backgroundColor: statusDisplay.bgHex,
+                  border: `1px solid ${statusDisplay.borderHex}`,
+                  color: statusDisplay.textHex,
+                  borderRadius: '9999px',
+                  padding: '5px 12px',
+                  lineHeight: 1.2,
+                  WebkitPrintColorAdjust: 'exact',
+                  printColorAdjust: 'exact',
+                }}
+                className={`inline-flex items-center justify-center text-[10px] font-bold uppercase tracking-wider ${statusDisplay.styleClass}`}
               >
                 {statusDisplay.label}
               </span>
@@ -381,9 +421,24 @@ export function VisitChittorgarhInvoiceTemplate({
                 <h3 className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
                   Terms &amp; Conditions
                 </h3>
-                <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-slate-600">
+                <ul className="list-none m-0 p-0 space-y-1.5 text-[11px] text-slate-600">
                   {invoice.terms.map((t, i) => (
-                    <li key={i}>{t}</li>
+                    <li key={i} className="flex items-start gap-2 leading-[1.45]">
+                      <span
+                        aria-hidden="true"
+                        style={{
+                          width: '5px',
+                          height: '5px',
+                          borderRadius: '9999px',
+                          backgroundColor: '#475569',
+                          marginTop: '5.5px',
+                          flexShrink: 0,
+                          WebkitPrintColorAdjust: 'exact',
+                          printColorAdjust: 'exact',
+                        }}
+                      />
+                      <span className="min-w-0 flex-1">{t}</span>
+                    </li>
                   ))}
                 </ul>
               </div>
@@ -426,8 +481,20 @@ export function VisitChittorgarhInvoiceTemplate({
                 <div className="text-[10px] text-slate-600 pt-0.5">
                   Date: <span className="font-mono font-semibold">{signingDateFormatted}</span>
                 </div>
-                <div className="pt-0.5">
-                  <span className="inline-block rounded bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[9.5px] font-bold tracking-wide text-emerald-800">
+                <div className="pt-1 flex justify-end">
+                  <span
+                    style={{
+                      backgroundColor: '#ECFDF5',
+                      border: '1px solid #6EE7B7',
+                      color: '#065F46',
+                      borderRadius: '6px',
+                      padding: '5px 10px',
+                      lineHeight: 1.2,
+                      WebkitPrintColorAdjust: 'exact',
+                      printColorAdjust: 'exact',
+                    }}
+                    className="inline-flex items-center justify-center text-[9.5px] font-bold tracking-wide"
+                  >
                     {showManualBlankSignature
                       ? 'Manual Physical Signature (Legacy)'
                       : 'Electronically Authorized'}

@@ -359,12 +359,10 @@ export function InvoiceReviewStep({
             value={`${formatINR(calc.totalSupplierAmountPaid)} / ${formatINR(calc.supplierBalancePending)}`}
           />
           <StatTile
-            label="Expected Profit"
+            label="Net Business Profit"
             value={
               calc.expectedProfit !== null
                 ? formatINR(calc.expectedProfit)
-                : calc.estimatedExpectedProfit !== null
-                ? `${formatINR(calc.estimatedExpectedProfit)} (Est.)`
                 : 'Pending Cost'
             }
             highlight={
@@ -376,8 +374,14 @@ export function InvoiceReviewStep({
             }
           />
           <StatTile
-            label="Realized Profit"
-            value={calc.realizedProfit !== null ? formatINR(calc.realizedProfit) : 'Not Finalized'}
+            label="Realized Cash Profit"
+            value={
+              calc.realizedProfit !== null
+                ? formatINR(calc.realizedProfit)
+                : calc.balanceDue > 0
+                ? 'Awaiting Customer Bal.'
+                : 'Pending Cost'
+            }
             highlight={
               calc.realizedProfit !== null
                 ? calc.realizedProfit >= 0
@@ -391,7 +395,7 @@ export function InvoiceReviewStep({
             value={
               calc.sawariyaJiContribution !== null
                 ? formatINR(calc.sawariyaJiContribution)
-                : 'Pending Calc.'
+                : 'Pending Cost'
             }
             highlight="amber"
             icon={<Sparkles className="w-3.5 h-3.5 text-amber-600" />}

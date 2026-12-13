@@ -280,14 +280,14 @@ export async function collectPendingVisitCustomerPayment(
       now,
     });
 
-    const isFinalized = calc.financialFinalizationStatus === 'FINALIZED';
+    const hasKnownCosts = !calc.hasUnknownSupplierCost;
     const nextInv: VisitChittorgarhInvoice = {
       ...baseNextInv,
       internalFinancials: {
         ...baseNextInv.internalFinancials,
         sawariyaJiContributionRate: syncedContrib.partnershipPreview.appliedContributionRate ?? 5,
-        sawariyaJiContribution: isFinalized ? syncedContrib.actualContributionAmount : null,
-        remainingBusinessProfit: isFinalized ? syncedContrib.remainingBusinessProfit : null,
+        sawariyaJiContribution: hasKnownCosts ? syncedContrib.actualContributionAmount : null,
+        remainingBusinessProfit: hasKnownCosts ? syncedContrib.remainingBusinessProfit : null,
       },
       partnershipPreview: syncedContrib.partnershipPreview,
     };
@@ -471,14 +471,14 @@ export async function recordVisitCustomerPayment(
       now,
     });
 
-    const isFinalized = calc.financialFinalizationStatus === 'FINALIZED';
+    const hasKnownCosts = !calc.hasUnknownSupplierCost;
     const nextInv: VisitChittorgarhInvoice = {
       ...baseNextInv,
       internalFinancials: {
         ...baseNextInv.internalFinancials,
         sawariyaJiContributionRate: syncedContrib.partnershipPreview.appliedContributionRate ?? 5,
-        sawariyaJiContribution: isFinalized ? syncedContrib.actualContributionAmount : null,
-        remainingBusinessProfit: isFinalized ? syncedContrib.remainingBusinessProfit : null,
+        sawariyaJiContribution: hasKnownCosts ? syncedContrib.actualContributionAmount : null,
+        remainingBusinessProfit: hasKnownCosts ? syncedContrib.remainingBusinessProfit : null,
       },
       partnershipPreview: syncedContrib.partnershipPreview,
     };
@@ -590,7 +590,7 @@ export async function recordVisitSupplierPayments(
     );
 
     const now = new Date().toISOString();
-    const isFinalized = calc.financialFinalizationStatus === 'FINALIZED';
+    const hasKnownCosts = !calc.hasUnknownSupplierCost;
     const baseNextInv: VisitChittorgarhInvoice = {
       ...existing,
       serviceCompleted,
@@ -623,8 +623,8 @@ export async function recordVisitSupplierPayments(
       internalFinancials: {
         ...baseNextInv.internalFinancials,
         sawariyaJiContributionRate: syncedContrib.partnershipPreview.appliedContributionRate ?? 5,
-        sawariyaJiContribution: isFinalized ? syncedContrib.actualContributionAmount : null,
-        remainingBusinessProfit: isFinalized ? syncedContrib.remainingBusinessProfit : null,
+        sawariyaJiContribution: hasKnownCosts ? syncedContrib.actualContributionAmount : null,
+        remainingBusinessProfit: hasKnownCosts ? syncedContrib.remainingBusinessProfit : null,
       },
       partnershipPreview: syncedContrib.partnershipPreview,
     };

@@ -43,7 +43,9 @@ export async function GET(req: NextRequest) {
       bypassCache,
     });
 
-    return NextResponse.json(summary);
+    return NextResponse.json(summary, {
+      headers: { 'Cache-Control': 'no-store, max-age=0' },
+    });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Failed to load partnership summary';
     return NextResponse.json(
