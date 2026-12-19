@@ -20,11 +20,24 @@ interface VisitChittorgarhDashboardOverviewProps {
   onCreateNewInvoice: () => void;
 }
 
+interface DashboardSummaryWithConsolidated extends VisitChittorgarhDashboardSummary {
+  consolidated?: {
+    miscellaneousCount: number;
+    miscellaneousNetIncome: number;
+    consolidatedReceipts: number;
+    netBusinessProfit: number;
+    sawariyaJiContribution: number;
+    contributionPaid: number;
+    pendingContribution: number;
+    remainingBusinessProfit: number;
+  };
+}
+
 export function VisitChittorgarhDashboardOverview({
   onNavigateTab,
   onCreateNewInvoice,
 }: VisitChittorgarhDashboardOverviewProps) {
-  const [summary, setSummary] = useState<VisitChittorgarhDashboardSummary | null>(null);
+  const [summary, setSummary] = useState<DashboardSummaryWithConsolidated | null>(null);
   const [loading, setLoading] = useState(true);
   const [dbError, setDbError] = useState('');
   const [previewInvoice, setPreviewInvoice] = useState<VisitChittorgarhInvoice | null>(null);
@@ -116,15 +129,27 @@ export function VisitChittorgarhDashboardOverview({
         />
         <KpiCard
           title="Net Business Profit"
-          value={formatINR(summary?.totalExpectedProfit || 0)}
-          subtitle={`Cash Collected Profit: ${formatINR(summary?.totalRealizedProfit || 0)} • Remaining: ${formatINR(summary?.totalRemainingBusinessProfit || 0)}`}
+          value={formatINR(
+            summary?.consolidated?.netBusinessProfit ?? summary?.totalExpectedProfit ?? 0
+          )}
+          subtitle={
+            summary?.consolidated && summary.consolidated.miscellaneousNetIncome > 0
+              ? `Tourism: ${formatINR(summary.totalExpectedProfit)} + Misc: ${formatINR(summary.consolidated.miscellaneousNetIncome)} • Rem: ${formatINR(summary.consolidated.remainingBusinessProfit)}`
+              : `Cash Collected Profit: ${formatINR(summary?.totalRealizedProfit || 0)} • Remaining: ${formatINR(summary?.totalRemainingBusinessProfit || 0)}`
+          }
           accent="blue"
           icon={<TrendingUp className="w-4 h-4 text-blue-600" />}
         />
         <KpiCard
           title="Sawariya Ji Contribution"
-          value={formatINR(summary?.totalSawariyaJiContribution || 0)}
-          subtitle="5% Standard & Authorized Exceptions"
+          value={formatINR(
+            summary?.consolidated?.sawariyaJiContribution ?? summary?.totalSawariyaJiContribution ?? 0
+          )}
+          subtitle={
+            summary?.consolidated
+              ? `Paid: ${formatINR(summary.consolidated.contributionPaid)} • Pending: ${formatINR(summary.consolidated.pendingContribution)}`
+              : '5% Standard & Authorized Exceptions'
+          }
           accent="amber"
           icon={<Sparkles className="w-4 h-4 text-amber-600" />}
         />

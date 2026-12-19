@@ -18,6 +18,8 @@ export const partnershipManualProjectSchema = z.object({
   otherExpenses: z.number().finite().min(0, 'Other expenses cannot be negative').default(0),
   remarks: z.string().trim().max(400).default(''),
   rateAuthorization: partnershipRateAuthorizationSchema.optional(),
+  idempotencyKey: z.string().trim().max(120).optional(),
+  allowDuplicate: z.boolean().optional().default(false),
   isTest: z.boolean().optional().default(false),
   testRunId: z.string().trim().max(80).optional(),
 });

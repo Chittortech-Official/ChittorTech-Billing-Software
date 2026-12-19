@@ -16,6 +16,7 @@ import {
   Search,
   ShieldCheck,
   SlidersHorizontal,
+  Trash2,
   Wallet,
 } from 'lucide-react';
 import { useBusiness } from '@/contexts/BusinessContext';
@@ -107,6 +108,11 @@ export const SawariyaJiPartnershipView: React.FC = () => {
   const [payments, setPayments] = useState<PartnershipContributionPaymentDoc[]>([]);
   const [loadingList, setLoadingList] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
+  const [successMsg, setSuccessMsg] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState<PartnershipContributionRecord | null>(null);
+  const [deleteReason, setDeleteReason] = useState('');
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
 
   // Modals
   const [showProjectModal, setShowProjectModal] = useState(false);
@@ -567,6 +573,22 @@ export const SawariyaJiPartnershipView: React.FC = () => {
           )}
         </div>
 
+        {successMsg && (
+          <div
+            role="status"
+            className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs text-emerald-800 font-medium flex items-center justify-between gap-2"
+          >
+            <span>{successMsg}</span>
+            <button
+              type="button"
+              onClick={() => setSuccessMsg('')}
+              className="text-emerald-700 hover:text-emerald-900 font-bold"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+
         {errorMsg && (
           <div
             role="alert"
@@ -951,26 +973,40 @@ export const SawariyaJiPartnershipView: React.FC = () => {
                                 )}
                                 {(row.originType === 'MANUAL_PROJECT' ||
                                   row.originType === 'MISCELLANEOUS') && (
-                                  <button
-                                    type="button"
-                                    title={
-                                      row.originType === 'MISCELLANEOUS'
-                                        ? 'Edit miscellaneous / tip entry'
-                                        : 'Edit ChittorTech manual project'
-                                    }
-                                    onClick={() => {
-                                      if (row.originType === 'MISCELLANEOUS') {
-                                        setEditingMiscRecord(row);
-                                        setShowMiscModal(true);
-                                      } else {
-                                        setEditingManualProject(row);
-                                        setShowProjectModal(true);
+                                  <>
+                                    <button
+                                      type="button"
+                                      title={
+                                        row.originType === 'MISCELLANEOUS'
+                                          ? 'Edit miscellaneous / tip entry'
+                                          : 'Edit ChittorTech manual project'
                                       }
-                                    }}
-                                    className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700"
-                                  >
-                                    <Edit2 className="w-3 h-3" />
-                                  </button>
+                                      onClick={() => {
+                                        if (row.originType === 'MISCELLANEOUS') {
+                                          setEditingMiscRecord(row);
+                                          setShowMiscModal(true);
+                                        } else {
+                                          setEditingManualProject(row);
+                                          setShowProjectModal(true);
+                                        }
+                                      }}
+                                      className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700"
+                                    >
+                                      <Edit2 className="w-3 h-3" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      title="Delete entry permanently"
+                                      onClick={() => {
+                                        setDeleteTarget(row);
+                                        setDeleteReason('');
+                                        setDeleteError('');
+                                      }}
+                                      className="p-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700"
+                                    >
+                                      <Trash2 className="w-3 h-3" />
+                                    </button>
+                                  </>
                                 )}
                               </div>
                             </td>
@@ -1253,6 +1289,138 @@ export const SawariyaJiPartnershipView: React.FC = () => {
           refreshAll();
         }}
       />
+
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="w-full max-w-md rounded-2xl border border-rose-200 bg-white shadow-2xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-rose-100 bg-rose-50 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-rose-100 text-rose-700 flex items-center justify-center">
+                  <Trash2 className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Delete Entry</h3>
+                  <p className="text-[11px] text-rose-700">
+                    Removes this record from active registers and totals
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="p-5 space-y-3 text-xs">
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-1.5">
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Reference ID</span>
+                  <strong className="font-mono text-slate-900">{deleteTarget.projectRef}</strong>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Description</span>
+                  <strong className="text-slate-900 text-right max-w-[200px] truncate">
+                    {deleteTarget.projectName}
+                  </strong>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Date</span>
+                  <span className="font-medium text-slate-800">
+                    {formatDateDDMMYYYY(deleteTarget.activityDate)}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Amount</span>
+                  <strong className="font-mono text-slate-900">
+                    {formatINR(deleteTarget.agreedBillingAmount)}
+                  </strong>
+                </div>
+                <div className="flex justify-between border-t border-slate-200 pt-1.5">
+                  <span className="text-slate-600 font-semibold">Sawariya Ji Contribution</span>
+                  <strong className="font-mono text-[#B45309]">
+                    {formatINR(deleteTarget.actualContributionAmount)}
+                  </strong>
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  Deletion Reason (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={deleteReason}
+                  onChange={(e) => setDeleteReason(e.target.value)}
+                  placeholder="e.g. Accidental duplicate entry"
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2"
+                />
+              </div>
+
+              {deleteError && (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-rose-800 font-medium">
+                  {deleteError}
+                </div>
+              )}
+            </div>
+
+            <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2 text-xs">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => {
+                  setDeleteTarget(null);
+                  setDeleteError('');
+                }}
+                className="px-4 py-2 rounded-xl border border-slate-300 bg-white font-bold text-slate-700 hover:bg-slate-100"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={async () => {
+                  if (!deleteTarget || deleting) return;
+                  setDeleting(true);
+                  setDeleteError('');
+                  try {
+                    const res = await fetch(
+                      `/api/partnership/projects?id=${encodeURIComponent(
+                        deleteTarget.sourceProjectId
+                      )}`,
+                      {
+                        method: 'DELETE',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                          id: deleteTarget.sourceProjectId,
+                          reason: deleteReason.trim() || 'Removed by administrator',
+                        }),
+                      }
+                    );
+                    const data = (await res.json().catch(() => null)) as {
+                      error?: string;
+                      projectRef?: string;
+                    } | null;
+                    if (!res.ok) {
+                      setDeleteError(data?.error || 'Failed to delete entry.');
+                      return;
+                    }
+                    setSuccessMsg(
+                      `Deleted ${data?.projectRef || deleteTarget.projectRef} and recalculated all totals.`
+                    );
+                    setDeleteTarget(null);
+                    setDeleteReason('');
+                    refreshAll();
+                  } catch {
+                    setDeleteError('Network error while deleting entry.');
+                  } finally {
+                    setDeleting(false);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white font-bold"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                {deleting ? 'Deleting...' : 'Confirm Delete'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

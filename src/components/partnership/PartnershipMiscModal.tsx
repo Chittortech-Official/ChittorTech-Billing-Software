@@ -52,11 +52,23 @@ export function PartnershipMiscModal({
   const [remarks, setRemarks] = useState('');
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [idempotencyKey, setIdempotencyKey] = useState('');
+  const [duplicateWarning, setDuplicateWarning] = useState<{
+    message: string;
+    existingRef: string;
+    existingTitle: string;
+    existingDate: string;
+    existingAmount: number;
+  } | null>(null);
+  const submitGuardRef = useRef(false);
 
   useEffect(() => {
     if (!isOpen) return;
     setErrorMsg('');
     setSaving(false);
+    setDuplicateWarning(null);
+    submitGuardRef.current = false;
+    setIdempotencyKey(`misc_idemp_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`);
 
     if (editingRecord) {
       setIncomeCategory(editingRecord.incomeCategory || 'Customer Tip');
@@ -115,8 +127,10 @@ export function PartnershipMiscModal({
 
   if (!isOpen) return null;
 
-  const handleSave = async () => {
+  const handleSave = async (allowDuplicate = false) => {
+    if (submitGuardRef.current || saving) return;
     setErrorMsg('');
+    if (!allowDuplicate) setDuplicateWarning(null);
 
     const trimmedTitle = title.trim() || incomeCategory;
     if (trimmedTitle.length < 2) {
@@ -138,6 +152,7 @@ export function PartnershipMiscModal({
         : 0;
     const cleanSource = sourceFrom.trim() || 'Direct / Other Income';
 
+    submitGuardRef.current = true;
     setSaving(true);
     try {
       const res = await fetch('/api/partnership/projects', {
@@ -158,6 +173,8 @@ export function PartnershipMiscModal({
           directExpenses: safeExpense,
           otherExpenses: 0,
           remarks: remarks.trim(),
+          idempotencyKey: idempotencyKey || undefined,
+          allowDuplicate,
           rateAuthorization: {
             appliedContributionRate: 5,
             isExceptionalRate: false,
@@ -166,7 +183,28 @@ export function PartnershipMiscModal({
         }),
       });
 
-      const data = (await res.json().catch(() => null)) as { error?: string } | null;
+      const data = (await res.json().catch(() => null)) as {
+        error?: string;
+        duplicateWarning?: boolean;
+        existingRef?: string;
+        existingTitle?: string;
+        existingDate?: string;
+        existingAmount?: number;
+      } | null;
+
+      if (res.status === 409 && data?.duplicateWarning) {
+        setDuplicateWarning({
+          message:
+            data.error ||
+            'A similar entry with the same amount, date, and description already exists.',
+          existingRef: data.existingRef || '',
+          existingTitle: data.existingTitle || '',
+          existingDate: data.existingDate || '',
+          existingAmount: data.existingAmount ?? amountReceived,
+        });
+        return;
+      }
+
       if (!res.ok) {
         setErrorMsg(data?.error || 'Failed to save miscellaneous entry.');
         return;
@@ -177,6 +215,7 @@ export function PartnershipMiscModal({
     } catch {
       setErrorMsg('Network error saving miscellaneous entry.');
     } finally {
+      submitGuardRef.current = false;
       setSaving(false);
     }
   };
@@ -330,6 +369,36 @@ export function PartnershipMiscModal({
             </div>
           </div>
 
+          {duplicateWarning && (
+            <div className="rounded-xl border border-amber-300 bg-amber-50 p-3.5 space-y-2 text-amber-950">
+              <p className="font-bold text-xs">Possible Duplicate Entry Detected</p>
+              <p className="text-[11px] leading-relaxed">
+                {duplicateWarning.message} Existing record:{' '}
+                <strong className="font-mono">{duplicateWarning.existingRef}</strong> —{' '}
+                {duplicateWarning.existingTitle} ({duplicateWarning.existingDate},{' '}
+                {formatINR(duplicateWarning.existingAmount)}).
+              </p>
+              <div className="flex items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void handleSave(true)}
+                  className="px-3 py-1.5 rounded-lg bg-[#B45309] hover:bg-amber-800 text-white text-[11px] font-bold"
+                >
+                  Save Anyway (Separate Entry)
+                </button>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => setDuplicateWarning(null)}
+                  className="px-3 py-1.5 rounded-lg border border-amber-300 bg-white text-amber-900 text-[11px] font-semibold"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
+
           {errorMsg && (
             <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-rose-800 font-medium">
               {errorMsg}
@@ -349,8 +418,8 @@ export function PartnershipMiscModal({
           <button
             type="button"
             disabled={saving}
-            onClick={handleSave}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0F172A] hover:bg-slate-800 text-white font-bold shadow-xs"
+            onClick={() => void handleSave(false)}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0F172A] hover:bg-slate-800 disabled:opacity-60 text-white font-bold shadow-xs"
           >
             <CheckCircle2 className="w-3.5 h-3.5" />
             {saving ? 'Saving...' : editingRecord ? 'Update Entry (5%)' : 'Save & Apply 5%'}
