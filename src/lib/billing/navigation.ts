@@ -7,6 +7,7 @@ export type NavIconKey =
   | 'invoices'
   | 'quotations'
   | 'customers'
+  | 'expenses'
   | 'partnership'
   | 'business_settings';
 
@@ -28,6 +29,7 @@ export const BUSINESS_NAVIGATION_CONFIG: Record<BusinessId, BusinessNavTab[]> = 
     { id: 'invoices', label: 'Invoices & Receipts', iconKey: 'invoices' },
     { id: 'quotations', label: 'Quotations & Proforma', iconKey: 'quotations' },
     { id: 'customers', label: 'Customers', iconKey: 'customers' },
+    { id: 'expenses', label: 'Expenses', iconKey: 'expenses' },
     { id: 'partnership', label: 'Sawariya Ji Partnership', iconKey: 'partnership' },
   ],
   visit_chittorgarh: [
@@ -35,6 +37,7 @@ export const BUSINESS_NAVIGATION_CONFIG: Record<BusinessId, BusinessNavTab[]> = 
     { id: 'new_invoice', label: 'New Invoice', iconKey: 'new_document' },
     { id: 'invoices', label: 'Invoices & Receipts', iconKey: 'invoices' },
     { id: 'customers', label: 'Customers', iconKey: 'customers' },
+    { id: 'expenses', label: 'Expenses', iconKey: 'expenses' },
     { id: 'partnership', label: 'Sawariya Ji Partnership', iconKey: 'partnership' },
   ],
 };

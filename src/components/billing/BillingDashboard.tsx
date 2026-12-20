@@ -10,6 +10,7 @@ import {
   Users,
   Settings,
   Handshake,
+  Receipt,
   Database,
   AlertTriangle,
   ArrowRight,
@@ -37,6 +38,7 @@ import { CustomersView } from './CustomersView';
 import { BusinessSettingsView } from './BusinessSettingsView';
 import { WorkspaceUnderDevelopment } from './WorkspaceUnderDevelopment';
 import { SawariyaJiPartnershipView } from './SawariyaJiPartnershipView';
+import { BusinessExpensesView } from '../business-expenses/BusinessExpensesView';
 import { InvoicePreviewModal } from './templates/InvoicePreviewModal';
 import type { VisitChittorgarhInvoice } from '@/lib/visit-chittorgarh/types';
 import { VisitChittorgarhDashboardOverview } from '../visit-chittorgarh/VisitChittorgarhDashboardOverview';
@@ -55,6 +57,7 @@ const TAB_ICONS: Record<NavIconKey, React.ComponentType<{ className?: string }>>
   invoices: FileText,
   quotations: FileCheck2,
   customers: Users,
+  expenses: Receipt,
   partnership: Handshake,
   business_settings: Settings,
 };
@@ -243,6 +246,8 @@ export const BillingDashboard: React.FC<BillingDashboardProps> = ({
       <div ref={contentRef}>
         {effectiveTab === 'partnership' ? (
           <SawariyaJiPartnershipView />
+        ) : effectiveTab === 'expenses' ? (
+          <BusinessExpensesView />
         ) : !isWorkspaceActive ? (
           <WorkspaceUnderDevelopment
             onSwitchToVisitChittorgarh={() => {

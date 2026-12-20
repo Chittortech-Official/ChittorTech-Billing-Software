@@ -22,6 +22,7 @@ const TAB_PARAM_MAP: Record<string, DashboardTab> = {
   invoices: 'invoices',
   quotations: 'quotations',
   customers: 'customers',
+  expenses: 'expenses',
   partnership: 'partnership',
   'sawariya-ji-partnership': 'partnership',
 };
@@ -32,6 +33,7 @@ const TAB_TO_PARAM_MAP: Record<DashboardTab, string> = {
   invoices: 'invoices',
   quotations: 'quotations',
   customers: 'customers',
+  expenses: 'expenses',
   partnership: 'partnership',
   products: 'dashboard',
   payments: 'dashboard',

@@ -10,6 +10,7 @@ import {
   Users,
 } from 'lucide-react';
 import { formatDateDDMMYYYY, formatINR } from '@/lib/billing/gstEngine';
+import type { BusinessExpenseSummary } from '@/lib/business-expenses/types';
 import type { VisitChittorgarhDashboardSummary } from '@/lib/visit-chittorgarh/summaryService';
 import type { VisitChittorgarhInvoice } from '@/lib/visit-chittorgarh/types';
 import type { DashboardTab } from '@/types';
@@ -41,6 +42,7 @@ export function VisitChittorgarhDashboardOverview({
   const [loading, setLoading] = useState(true);
   const [dbError, setDbError] = useState('');
   const [previewInvoice, setPreviewInvoice] = useState<VisitChittorgarhInvoice | null>(null);
+  const [expenseSummary, setExpenseSummary] = useState<BusinessExpenseSummary | null>(null);
 
   const loadSummary = useCallback(async (forceRefresh = false) => {
     setLoading(true);
@@ -67,6 +69,12 @@ export function VisitChittorgarhDashboardOverview({
 
   useEffect(() => {
     void loadSummary(true);
+    fetch('/api/business-expenses?summary=true', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.summary) setExpenseSummary(data.summary);
+      })
+      .catch(() => undefined);
   }, [loadSummary]);
 
   return (
@@ -274,6 +282,45 @@ export function VisitChittorgarhDashboardOverview({
               <Sparkles className="w-4 h-4 text-amber-700" />
               Shri Sawariya Ji Partnership
             </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Separate Business Expenses Summary */}
+      <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-2xs space-y-3">
+        <div className="flex items-center justify-between">
+          <div>
+            <h3 className="text-sm font-bold text-slate-900">Business Expenses Summary</h3>
+            <p className="text-xs text-slate-500">
+              Independent operational expenses, domains &amp; email renewals
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigateTab('expenses')}
+            className="text-xs font-semibold text-indigo-600 hover:text-indigo-800"
+          >
+            Open Expenses →
+          </button>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="rounded-xl border border-slate-100 bg-slate-50 p-3">
+            <p className="text-[11px] font-semibold uppercase text-slate-500">Total Group Business Expenses</p>
+            <p className="text-lg font-bold text-slate-900 mt-1">
+              {formatINR(expenseSummary?.totalExpenditure || 0)}
+            </p>
+          </div>
+          <div className="rounded-xl border border-slate-100 bg-slate-50 p-3">
+            <p className="text-[11px] font-semibold uppercase text-slate-500">Current Month Expenses</p>
+            <p className="text-lg font-bold text-slate-900 mt-1">
+              {formatINR(expenseSummary?.currentMonthExpenses || 0)}
+            </p>
+          </div>
+          <div className="rounded-xl border border-slate-100 bg-slate-50 p-3">
+            <p className="text-[11px] font-semibold uppercase text-slate-500">Upcoming Renewals</p>
+            <p className="text-lg font-bold text-amber-700 mt-1">
+              {expenseSummary?.upcomingRenewalsCount || 0}
+            </p>
           </div>
         </div>
       </div>
