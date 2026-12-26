@@ -18,7 +18,7 @@ export const EXCEPTIONAL_RATE_WARNING_MESSAGE =
   'You are applying a contribution percentage lower than the standard 5% commitment. Please confirm that this exception is based on a previously agreed partnership arrangement. This change applies only to the current transaction.';
 
 export interface ValidatedRateAuthorization {
-  standardContributionRate: 5;
+  standardContributionRate: number;
   appliedContributionRate: number;
   isExceptionalRate: boolean;
   exceptionReason?: string;
@@ -65,12 +65,18 @@ export function resolveValidatedContributionRate(
   const wantsExceptional = Boolean(authInput.isExceptionalRate);
   if (!wantsExceptional) {
     const rate = authInput.appliedContributionRate ?? PARTNERSHIP_COMMITMENT_RATE;
-    if (!Number.isFinite(rate) || Math.abs(rate - PARTNERSHIP_COMMITMENT_RATE) > 0.001) {
-      throw new Error('Standard contribution rate must always be 5%.');
+    const isValidStandard =
+      Number.isFinite(rate) &&
+      (Math.abs(rate - PARTNERSHIP_COMMITMENT_RATE) <= 0.001 ||
+        Math.abs(rate - 5) <= 0.001);
+    if (!isValidStandard) {
+      throw new Error(`Standard contribution rate must be ${PARTNERSHIP_COMMITMENT_RATE}%.`);
     }
+    const resolvedRate =
+      Math.abs(rate - 5) <= 0.001 && preservedExisting ? 5 : PARTNERSHIP_COMMITMENT_RATE;
     return {
-      standardContributionRate: 5,
-      appliedContributionRate: PARTNERSHIP_COMMITMENT_RATE,
+      standardContributionRate: resolvedRate,
+      appliedContributionRate: resolvedRate,
       isExceptionalRate: false,
     };
   }
@@ -138,7 +144,7 @@ export interface ComputedPartnershipMetrics {
   totalExpenses: number;
   estimatedNetProfit: number;
   netRealizedProfit: number;
-  standardContributionRate: 5;
+  standardContributionRate: number;
   appliedContributionRate: number;
   isExceptionalRate: boolean;
   standardContributionAmount: number;
@@ -180,7 +186,7 @@ export function computePartnershipMetrics(
 
   const rawRate = input.appliedContributionRate ?? PARTNERSHIP_COMMITMENT_RATE;
   const appliedRate =
-    Number.isFinite(rawRate) && rawRate > 0 && rawRate <= PARTNERSHIP_COMMITMENT_RATE
+    Number.isFinite(rawRate) && rawRate >= 0 && rawRate <= PARTNERSHIP_COMMITMENT_RATE
       ? Math.round(rawRate * 100) / 100
       : PARTNERSHIP_COMMITMENT_RATE;
   const isExceptionalRate = Boolean(

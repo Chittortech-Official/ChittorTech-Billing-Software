@@ -393,8 +393,8 @@ export const SawariyaJiPartnershipView: React.FC = () => {
       value: totals ? formatINR(totals.totalSawariyaJiContribution) : '—',
       sub:
         totals && totals.exceptionalContributionCount > 0
-          ? '5% Std / Authorized Exception'
-          : '5% of Eligible Net Profit',
+          ? 'Mixed Std / Authorized Exception'
+          : 'Based on Applicable Contribution Rates',
       tone: 'text-amber-700',
     },
     {
@@ -457,7 +457,7 @@ export const SawariyaJiPartnershipView: React.FC = () => {
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/80 bg-[#FFFBEB] px-3 py-1 text-[11px] font-bold text-[#B45309]">
                 <Handshake className="w-3.5 h-3.5 text-[#D97706]" />
-                Default Policy: 5% of Positive Net Profit
+                Current Default Policy: 10% of Positive Net Profit
               </span>
               <span className="inline-flex items-center gap-1 rounded-full border border-[#D6E8FF] bg-[#EAF3FF] px-3 py-1 text-[11px] font-bold text-[#2563EB]">
                 {scope === 'visit_chittorgarh'
@@ -471,7 +471,7 @@ export const SawariyaJiPartnershipView: React.FC = () => {
               Shri Sawariya Ji Partnership
             </h1>
             <p className="text-xs sm:text-sm font-medium text-[#B45309]">
-              A commitment of 5% of net business profit
+              The 10% contribution policy applies to newly created financial records. Existing records retain their original contribution rates.
             </p>
           </div>
 
@@ -752,7 +752,7 @@ export const SawariyaJiPartnershipView: React.FC = () => {
                       className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
                     >
                       <option value="ALL">All Rates</option>
-                      <option value="STANDARD">Standard 5%</option>
+                      <option value="STANDARD">Standard (5% / 10%)</option>
                       {totals && totals.exceptionalContributionCount > 0 && (
                         <option value="EXCEPTIONAL">Authorized Exceptional</option>
                       )}
@@ -919,7 +919,7 @@ export const SawariyaJiPartnershipView: React.FC = () => {
                                 </span>
                               ) : (
                                 <span className="inline-flex items-center rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
-                                  5% Std.
+                                  {row.appliedContributionRate ?? 5}% Std.
                                 </span>
                               )}
                             </td>
@@ -958,7 +958,7 @@ export const SawariyaJiPartnershipView: React.FC = () => {
                                 {row.isExceptionalRate && (
                                   <button
                                     type="button"
-                                    title="Restore standard 5% contribution rate"
+                                    title="Restore standard contribution rate"
                                     onClick={() =>
                                       setAdjModalState({
                                         open: true,

@@ -718,7 +718,7 @@ export async function deleteBusinessAsset(
 
 // ---------------- SUMMARY ----------------
 export async function getBusinessExpenseSummary(
-  businessId: ExpenseBusinessId
+  businessId: ExpenseBusinessId = 'visit_chittorgarh'
 ): Promise<BusinessExpenseSummary> {
   const [entries, domains, subs] = await Promise.all([
     listBusinessExpenses(businessId),

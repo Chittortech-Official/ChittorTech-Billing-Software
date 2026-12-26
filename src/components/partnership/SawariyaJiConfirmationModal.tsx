@@ -118,7 +118,7 @@ export function SawariyaJiConfirmationModal({
                 Shri Sawariya Ji Contribution Confirmation
               </h3>
               <p className="text-[11px] font-medium text-[#B45309]">
-                {titleContext || 'Standard 5% Net Profit Commitment Verification'}
+                {titleContext || `Standard ${PARTNERSHIP_COMMITMENT_RATE}% Net Profit Commitment Verification`}
               </p>
             </div>
           </div>
@@ -178,7 +178,7 @@ export function SawariyaJiConfirmationModal({
               </strong>
             </div>
             <div>
-              <span className="text-[10.5px] text-slate-500 block">Standard 5% Contribution</span>
+              <span className="text-[10.5px] text-slate-500 block">Standard {PARTNERSHIP_COMMITMENT_RATE}% Contribution</span>
               <strong className="font-mono text-sm text-[#B45309]">
                 {hasUnknownSupplierCost
                   ? 'Pending Supplier Cost'
@@ -190,7 +190,7 @@ export function SawariyaJiConfirmationModal({
           {hasUnknownSupplierCost && (
             <div className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-[11.5px] text-amber-950">
               {pendingSupplierCostCount} service(s) still have unknown/pending supplier costs.
-              Authorize your contribution rate policy now (defaults strictly to 5%); actual
+              Authorize your contribution rate policy now (defaults strictly to {PARTNERSHIP_COMMITMENT_RATE}%); actual
               rupee liability stays Pending until supplier costs are entered.
             </div>
           )}
@@ -202,14 +202,14 @@ export function SawariyaJiConfirmationModal({
             <div className="flex-1 space-y-1">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-bold text-slate-900 text-xs sm:text-sm">
-                  Standard 5% Shri Sawariya Ji Contribution
+                  Standard {PARTNERSHIP_COMMITMENT_RATE}% Shri Sawariya Ji Contribution
                 </span>
                 <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 border border-emerald-200 px-2.5 py-0.5 text-[10px] font-bold text-emerald-800">
                   <ShieldCheck className="w-3 h-3" /> Organization Policy
                 </span>
               </div>
               <p className="text-[11px] text-slate-600">
-                Applies standard 5% to positive net profit ({formatINR(metrics.stdContribution)}). Remaining Business Profit:{' '}
+                Applies standard {PARTNERSHIP_COMMITMENT_RATE}% to positive net profit ({formatINR(metrics.stdContribution)}). Remaining Business Profit:{' '}
                 <strong className="font-mono text-slate-900">
                   {formatINR(metrics.stdRemainingProfit)}
                 </strong>
@@ -234,7 +234,7 @@ export function SawariyaJiConfirmationModal({
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0F172A] hover:bg-slate-800 text-white font-bold shadow-xs"
           >
             <CheckCircle2 className="w-3.5 h-3.5" />
-            Confirm 5% &amp; Continue
+            Confirm {PARTNERSHIP_COMMITMENT_RATE}% &amp; Continue
           </button>
         </div>
       </div>

@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { NumericInput } from '@/components/common/NumericInput';
 import { formatINR } from '@/lib/billing/gstEngine';
+import { DEFAULT_NEW_CONTRIBUTION_RATE } from '@/lib/partnership/policy';
 import {
   calculateVisitChittorgarhFinancials,
   fromPaise,
@@ -69,7 +70,7 @@ export function BillingAndProfitStep({
   amountReceived,
   paymentConfirmed,
   serviceCompleted,
-  appliedContributionRate = 5,
+  appliedContributionRate = DEFAULT_NEW_CONTRIBUTION_RATE,
   errors,
   showValidation,
   isEditingExisting = false,

@@ -5,6 +5,10 @@ import gsap from 'gsap';
 import { ArrowLeft, ArrowRight, FileCheck2, SkipForward } from 'lucide-react';
 import { exportVisitInvoiceWithLinksToPdf } from '@/lib/visit-chittorgarh/visitPdfExporter';
 import {
+  DEFAULT_NEW_CONTRIBUTION_RATE,
+  LEGACY_FALLBACK_CONTRIBUTION_RATE,
+} from '@/lib/partnership/policy';
+import {
   calculateVisitChittorgarhFinancials,
   fromPaise,
   toPaise,
@@ -284,7 +288,11 @@ export function VisitChittorgarhInvoiceWizard({
     confirmedRateAuth?.isExceptionalRate &&
     typeof confirmedRateAuth.appliedContributionRate === 'number'
       ? confirmedRateAuth.appliedContributionRate
-      : initialInvoice?.partnershipPreview?.appliedContributionRate ?? 5;
+      : initialInvoice
+        ? (initialInvoice.partnershipPreview?.appliedContributionRate ??
+          initialInvoice.internalFinancials?.sawariyaJiContributionRate ??
+          LEGACY_FALLBACK_CONTRIBUTION_RATE)
+        : DEFAULT_NEW_CONTRIBUTION_RATE;
 
   const calc = useMemo(
     () =>
@@ -537,7 +545,11 @@ export function VisitChittorgarhInvoiceWizard({
   const handleConfirmGenerate = async (overrideAuth?: PartnershipRateAuthorizationInput) => {
     if (modalOpen && modalPhase === 'generating') return;
     const rateAuthToUse = overrideAuth || confirmedRateAuth || {
-      appliedContributionRate: 5,
+      appliedContributionRate: initialInvoice
+        ? (initialInvoice.partnershipPreview?.appliedContributionRate ??
+          initialInvoice.internalFinancials?.sawariyaJiContributionRate ??
+          LEGACY_FALLBACK_CONTRIBUTION_RATE)
+        : DEFAULT_NEW_CONTRIBUTION_RATE,
       isExceptionalRate: false,
       explicitlyConfirmed: true,
     };

@@ -13,7 +13,9 @@ import type {
   VisitChittorgarhSupplierPaymentInput,
 } from './types.ts';
 
-export const SAWARIYA_JI_CONTRIBUTION_PERCENT = 5;
+import { DEFAULT_NEW_CONTRIBUTION_RATE } from '../partnership/policy';
+
+export const SAWARIYA_JI_CONTRIBUTION_PERCENT = DEFAULT_NEW_CONTRIBUTION_RATE;
 
 export function toPaise(rupees: number | string | null | undefined): number {
   return parseDecimalToPaise(rupees);
@@ -184,7 +186,7 @@ export function calculateVisitChittorgarhFinancials(
   const appliedRate =
     typeof params.appliedContributionRate === 'number' &&
     Number.isFinite(params.appliedContributionRate) &&
-    params.appliedContributionRate > 0 &&
+    params.appliedContributionRate >= 0 &&
     params.appliedContributionRate <= SAWARIYA_JI_CONTRIBUTION_PERCENT
       ? roundHalfAwayFromZero(params.appliedContributionRate * 100) / 100
       : SAWARIYA_JI_CONTRIBUTION_PERCENT;
