@@ -421,7 +421,7 @@ function contributionVector(doc: PartnershipContributionRecord | null) {
     totalProvisionalContributionPaise: isCancelled ? 0 : toPaise(doc.provisionalContribution || 0),
     totalCalculatedContributionPaise: isCancelled
       ? 0
-      : toPaise(doc.actualContributionAmount ?? doc.calculatedContribution ?? 0),
+      : toPaise(doc.calculatedContribution ?? doc.actualContributionAmount ?? 0),
     totalStandardContributionPaise: isCancelled ? 0 : toPaise(stdAmt),
     standardContributionCount: !isCancelled && !isExceptional ? 1 : 0,
     exceptionalContributionCount: !isCancelled && isExceptional ? 1 : 0,

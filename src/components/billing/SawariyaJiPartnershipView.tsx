@@ -330,9 +330,19 @@ export const SawariyaJiPartnershipView: React.FC = () => {
           sub: totals
             ? (totals.miscellaneousCount ?? 0) > 0
               ? `${totals.totalProjects} Projects/Bookings • + ${totals.miscellaneousCount} Misc/Tip`
-              : totals.exceptionalContributionCount > 0
-              ? `${totals.standardContributionCount} Std (5%) • ${totals.exceptionalContributionCount} Exceptional`
-              : `${totals.standardContributionCount} Std (5%)`
+              : (() => {
+                  const activeStd = contributions.filter((c) => c.projectStatus !== 'CANCELLED' && !c.isExceptionalRate);
+                  const std5 = activeStd.filter((c) => (c.appliedContributionRate ?? 5) === 5).length;
+                  const std10 = activeStd.filter((c) => c.appliedContributionRate === 10).length;
+                  const stdLabel = std5 > 0 && std10 > 0
+                    ? `${std5} Std (5%) • ${std10} Std (10%)`
+                    : std10 > 0
+                    ? `${std10} Std (10%)`
+                    : `${totals.standardContributionCount} Std (5%)`;
+                  return totals.exceptionalContributionCount > 0
+                    ? `${stdLabel} • ${totals.exceptionalContributionCount} Exceptional`
+                    : stdLabel;
+                })()
             : 'Loading...',
           tone: 'text-[#0F172A]',
         },
@@ -927,7 +937,7 @@ export const SawariyaJiPartnershipView: React.FC = () => {
                               <div className="font-bold text-[#B45309]">
                                 {row.hasUnknownSupplierCost
                                   ? 'Pending Cost'
-                                  : formatINR(row.actualContributionAmount)}
+                                  : formatINR(row.calculatedContribution ?? row.actualContributionAmount)}
                               </div>
                               <div className="text-[10.5px] text-slate-500">
                                 Pd: {formatINR(row.contributionPaid)} • Due:{' '}
