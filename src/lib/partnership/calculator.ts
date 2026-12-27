@@ -43,20 +43,21 @@ export function resolveValidatedContributionRate(
     if (
       preservedExisting &&
       typeof preservedExisting.appliedContributionRate === 'number' &&
-      preservedExisting.appliedContributionRate > 0 &&
-      preservedExisting.appliedContributionRate < PARTNERSHIP_COMMITMENT_RATE &&
-      preservedExisting.isExceptionalRate
+      Number.isFinite(preservedExisting.appliedContributionRate) &&
+      preservedExisting.appliedContributionRate >= 0 &&
+      preservedExisting.appliedContributionRate <= PARTNERSHIP_COMMITMENT_RATE
     ) {
+      const rate = Math.round(preservedExisting.appliedContributionRate * 100) / 100;
       return {
-        standardContributionRate: 5,
-        appliedContributionRate: Math.round(preservedExisting.appliedContributionRate * 100) / 100,
-        isExceptionalRate: true,
+        standardContributionRate: rate,
+        appliedContributionRate: rate,
+        isExceptionalRate: Boolean(preservedExisting.isExceptionalRate),
         exceptionReason: preservedExisting.exceptionReason,
         historicalAgreementReference: preservedExisting.historicalAgreementReference,
       };
     }
     return {
-      standardContributionRate: 5,
+      standardContributionRate: PARTNERSHIP_COMMITMENT_RATE,
       appliedContributionRate: PARTNERSHIP_COMMITMENT_RATE,
       isExceptionalRate: false,
     };
