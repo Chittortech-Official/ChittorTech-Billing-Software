@@ -57,6 +57,49 @@ async function run() {
   assert.equal(contrib10Snap.data()?.appliedContributionRate, 10);
   assert.equal(contrib10Snap.data()?.calculatedContribution, 39.5);
   console.log('PASS [2]: New 10% invoice full ₹1,125 payment -> PAID, ₹0 due, 10% & ₹39.50 preserved');
+
+  // 3. Monica scenario: ₹11,500 billing, ₹9,400 cost, ₹2,000 initial payment -> ₹9,500 due, 10%, ₹210 -> full ₹11,500 payment -> PAID, 10%, ₹210 preserved
+  const monica = await createOrUpdateVisitInvoice(
+    repo,
+    {
+      issueDate: '2026-12-29',
+      customer: { id: 'cust_monica_test', fullName: 'Monica Test', mobileNumber: '9999999999' },
+      tourDetails: { visitDate: '2026-12-29', visitStartDate: '2026-12-29', visitEndDate: '2026-12-29', destination: 'Chittorgarh Fort' },
+      services: [{ id: 'svc_m1', category: 'tourist_guide', serviceName: 'Tour Package', quantity: 1, customerUnitRate: 11500, supplierCostAgreed: 9400 }],
+      additionalBusinessExpenses: 0,
+      customerPayment: { amountReceived: 2000, method: 'UPI', paymentStage: 'ADVANCE_RECEIVED', paymentDate: '2026-12-29' },
+      idempotencyKey: 'monica_life_10_init',
+      isTest: true,
+    } as any,
+    'test@chittortech.in'
+  );
+  assert.equal(monica.invoice.balanceDue, 9500);
+  assert.equal(monica.invoice.internalFinancials.sawariyaJiContributionRate, 10);
+  assert.equal(monica.invoice.internalFinancials.sawariyaJiContribution, 210);
+
+  await recordVisitCustomerPayment(
+    repo,
+    {
+      invoiceId: monica.invoice.id,
+      amountReceived: 11500,
+      method: 'UPI',
+      paymentStage: 'FULL_PAYMENT_RECEIVED',
+      paymentDate: '2026-12-29',
+    },
+    'test@chittortech.in'
+  );
+
+  const monicaAfter = (await vcWs.collection('invoices').doc(monica.invoice.id).get()).data()!;
+  assert.equal(monicaAfter.status, 'PAID');
+  assert.equal(monicaAfter.amountReceived, 11500);
+  assert.equal(monicaAfter.balanceDue, 0);
+  assert.equal(monicaAfter.internalFinancials.sawariyaJiContributionRate, 10);
+  assert.equal(monicaAfter.internalFinancials.sawariyaJiContribution, 210);
+  const monicaContrib = (await vcWs.collection('contributions').doc(`contribution_${monica.invoice.id}`).get()).data()!;
+  assert.equal(monicaContrib.appliedContributionRate, 10);
+  assert.equal(monicaContrib.calculatedContribution, 210);
+  assert.equal(monicaContrib.contributionStatus, 'PENDING');
+  console.log('PASS [3]: Monica ₹11,500 -> ₹2,000 -> ₹11,500 PAID -> 10%, ₹210, PENDING preserved');
 }
 
 run().catch((e) => {
