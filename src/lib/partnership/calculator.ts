@@ -73,8 +73,13 @@ export function resolveValidatedContributionRate(
     if (!isValidStandard) {
       throw new Error(`Standard contribution rate must be ${PARTNERSHIP_COMMITMENT_RATE}%.`);
     }
+    const existingWas5 =
+      preservedExisting != null &&
+      typeof preservedExisting.appliedContributionRate === 'number' &&
+      Number.isFinite(preservedExisting.appliedContributionRate) &&
+      Math.abs(preservedExisting.appliedContributionRate - 5) <= 0.001;
     const resolvedRate =
-      Math.abs(rate - 5) <= 0.001 && preservedExisting ? 5 : PARTNERSHIP_COMMITMENT_RATE;
+      Math.abs(rate - 5) <= 0.001 && existingWas5 ? 5 : PARTNERSHIP_COMMITMENT_RATE;
     return {
       standardContributionRate: resolvedRate,
       appliedContributionRate: resolvedRate,
