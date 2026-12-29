@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint src tests",
     "typecheck": "tsc --noEmit",
+    "test:regression": "npx tsx tests/sawariyaJi10PercentRegression.test.ts && npx --yes firebase-tools@13 emulators:exec --only firestore --project demo-chittortech-test \"npx tsx tests/paymentLifecycleRegression.test.ts && npx tsx tests/fullStack20ScenarioSuite.test.ts && npx tsx tests/master47ExtendedSuite.test.ts\"",
     "test:gst": "node --experimental-strip-types tests/gstEngine.test.ts"
   },
   "dependencies": {

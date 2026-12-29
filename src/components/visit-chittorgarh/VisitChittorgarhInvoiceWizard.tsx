@@ -642,14 +642,14 @@ export function VisitChittorgarhInvoiceWizard({
         }),
       });
 
-      const data = (await res.json()) as {
+      const data = (await res.json().catch(() => null)) as {
         invoice?: VisitChittorgarhInvoice;
         repositoryMode?: string;
         error?: string;
-      };
+      } | null;
 
-      if (!res.ok || !data.invoice) {
-        throw new Error(data.error || 'Failed to save invoice');
+      if (!res.ok || !data?.invoice) {
+        throw new Error(data?.error || `Failed to save invoice (HTTP ${res.status})`);
       }
 
       if (data.repositoryMode) setRepositoryMode(data.repositoryMode);
